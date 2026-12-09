@@ -490,38 +490,36 @@ export function JigsawGuessGame({ onBack }: JigsawGuessGameProps) {
   const pieceFontSize = Math.max(22, Math.min(54, Math.round(Math.min(dims.w / cols, dims.h / rows) * 0.28)));
 
   return (
-    <section className="space-y-6">
+    <section className="flex-1 min-h-0 flex flex-col gap-3">
       {/* Header Row */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 shrink-0">
+        <div className="flex items-center gap-2.5">
           {onBack && (
             <button
               type="button"
               onClick={onBack}
-              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
+              className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
               aria-label="Back to My Games"
             >
-              <ArrowLeft className="h-5 w-5" />
+              <ArrowLeft className="h-4 w-4" />
             </button>
           )}
-          <div>
-            <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
-              Jigsaw Picture Guess
-            </h1>
-          </div>
+          <h1 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
+            Jigsaw Picture Guess
+          </h1>
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={() => setMuted((m) => !m)}
-            className="min-h-[44px] px-3.5 inline-flex items-center gap-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            className="min-h-[40px] px-3 inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
-            <span>{muted ? 'Sound Off' : 'Sound On'}</span>
+            <span>{muted ? 'Off' : 'On'}</span>
           </button>
 
-          <label className="min-h-[44px] px-4 inline-flex items-center gap-2 text-xs font-medium text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0">
+          <label className="min-h-[40px] px-3.5 inline-flex items-center gap-1.5 text-xs font-medium text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0">
             <ImagePlus className="h-4 w-4" />
             <span>{importing ? 'Loading...' : imageDataUrl ? 'Change Picture' : 'Import Picture'}</span>
             <input
@@ -535,24 +533,24 @@ export function JigsawGuessGame({ onBack }: JigsawGuessGameProps) {
       </div>
 
       {uploadError && (
-        <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-sm text-rose-700">
+        <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-700 shrink-0">
           {uploadError}
         </div>
       )}
 
-      {/* Main Split Workspace */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      {/* Single-Page Split Workspace */}
+      <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
         {/* Interactive Jigsaw Stage */}
-        <div className="lg:col-span-8 bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="lg:col-span-8 bg-white border border-slate-200 rounded-2xl p-3 sm:p-4 flex flex-col justify-between gap-3 min-h-0">
+          <div className="flex flex-wrap items-center justify-between gap-2 shrink-0">
             <div className="text-xs font-medium text-slate-600 tabular-nums">
               {phase === 'setup' ? (
                 <span>
-                  Framing Mode · {totalPieces} pieces ({cols} × {rows}) · Zoom {Math.round(scale * 100)}%
+                  {totalPieces} pieces ({cols} × {rows}) · {Math.round(scale * 100)}%
                 </span>
               ) : (
                 <span>
-                  Revealed {revealedHistory.length} / {totalPieces} pieces
+                  Revealed {revealedHistory.length} / {totalPieces}
                 </span>
               )}
             </div>
@@ -561,21 +559,25 @@ export function JigsawGuessGame({ onBack }: JigsawGuessGameProps) {
               <button
                 type="button"
                 onClick={() => setPhase('setup')}
-                className="min-h-[40px] px-3 inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                className="min-h-[36px] px-3 inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
                 <SlidersHorizontal className="h-3.5 w-3.5" />
-                <span>Adjust Picture & Pieces</span>
+                <span>Adjust Picture &amp; Pieces</span>
               </button>
             )}
           </div>
 
-          {/* Stage Container */}
-          <div className="flex justify-center">
+          {/* Stage Container constrained to fit in 1 viewport page */}
+          <div className="flex-1 min-h-[240px] flex items-center justify-center overflow-hidden">
             <div
               ref={stageRef}
               style={{ touchAction: phase === 'setup' && imageDataUrl ? 'none' : 'manipulation' }}
-              className={`relative w-full ${
-                aspect === '3:4' ? 'max-w-md' : aspect === '1:1' ? 'max-w-xl' : 'max-w-2xl'
+              className={`relative max-h-full ${
+                aspect === '3:4'
+                  ? 'h-full max-h-[52dvh] lg:max-h-[60dvh] w-auto'
+                  : aspect === '1:1'
+                    ? 'h-full max-h-[52dvh] lg:max-h-[60dvh] w-auto'
+                    : 'w-full max-w-2xl max-h-[52dvh] lg:max-h-[60dvh]'
               } ${dims.cssClass} bg-slate-950 rounded-xl overflow-hidden border border-slate-800 select-none`}
             >
               {!imageDataUrl ? (
@@ -792,157 +794,155 @@ export function JigsawGuessGame({ onBack }: JigsawGuessGameProps) {
         </div>
 
         {/* Right Controls Panel */}
-        <aside className="lg:col-span-4 bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-6">
+        <aside className="lg:col-span-4 bg-white border border-slate-200 rounded-2xl p-4 space-y-3.5 flex flex-col justify-between overflow-y-auto">
           {phase === 'setup' ? (
             <>
-              <div>
-                <h2 className="font-display text-lg font-semibold text-slate-900">
+              <div className="space-y-3.5">
+                <h2 className="font-display text-base font-semibold text-slate-900">
                   Jigsaw Setup
                 </h2>
-              </div>
 
-              {/* Aspect Ratio */}
-              <div className="space-y-2">
-                <span className="block text-xs font-medium text-slate-700">Frame Shape</span>
-                <div className="grid grid-cols-3 gap-2">
-                  {(Object.keys(ASPECT_DIMENSIONS) as BoardAspect[]).map((key) => (
-                    <button
-                      key={key}
-                      type="button"
-                      onClick={() => setAspect(key)}
-                      className={`min-h-[44px] px-2.5 py-2 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
-                        aspect === key
-                          ? 'border-indigo-600 bg-indigo-50 text-indigo-700'
-                          : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                      }`}
-                    >
-                      {key}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Number of Jigsaw Pieces */}
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-medium text-slate-700">Number of Jigsaw Pieces</span>
-                  <span className="text-xs font-mono font-semibold text-indigo-600 tabular-nums">
-                    {totalPieces} pieces
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 gap-2">
-                  {PIECE_PRESETS.map((preset) => {
-                    const active = cols === preset.cols && rows === preset.rows;
-                    return (
+                {/* Aspect Ratio */}
+                <div className="space-y-1.5">
+                  <span className="block text-xs font-medium text-slate-700">Frame Shape</span>
+                  <div className="grid grid-cols-3 gap-2">
+                    {(Object.keys(ASPECT_DIMENSIONS) as BoardAspect[]).map((key) => (
                       <button
-                        key={preset.label}
+                        key={key}
                         type="button"
-                        onClick={() => {
-                          setCols(preset.cols);
-                          setRows(preset.rows);
-                        }}
-                        className={`min-h-[44px] px-3 py-2 text-xs font-medium rounded-lg border transition-colors cursor-pointer tabular-nums ${
-                          active
+                        onClick={() => setAspect(key)}
+                        className={`min-h-[38px] px-2 py-1.5 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
+                          aspect === key
                             ? 'border-indigo-600 bg-indigo-50 text-indigo-700'
                             : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
                         }`}
                       >
-                        {preset.label}
+                        {key}
                       </button>
-                    );
-                  })}
-                </div>
-
-                {/* Custom Columns & Rows Steppers */}
-                <div className="grid grid-cols-2 gap-3 pt-1">
-                  <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
-                    <span className="block text-xs text-slate-600">Columns</span>
-                    <div className="flex items-center justify-between gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setCols((c) => clamp(c - 1, 2, 10))}
-                        className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center bg-white border border-slate-300 rounded-lg text-slate-700 hover:bg-slate-100 cursor-pointer"
-                        aria-label="Decrease columns"
-                      >
-                        <Minus className="h-4 w-4" />
-                      </button>
-                      <span className="font-mono text-sm font-semibold text-slate-900 tabular-nums">
-                        {cols}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setCols((c) => clamp(c + 1, 2, 10))}
-                        className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center bg-white border border-slate-300 rounded-lg text-slate-700 hover:bg-slate-100 cursor-pointer"
-                        aria-label="Increase columns"
-                      >
-                        <Plus className="h-4 w-4" />
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
-                    <span className="block text-xs text-slate-600">Rows</span>
-                    <div className="flex items-center justify-between gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setRows((r) => clamp(r - 1, 2, 10))}
-                        className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center bg-white border border-slate-300 rounded-lg text-slate-700 hover:bg-slate-100 cursor-pointer"
-                        aria-label="Decrease rows"
-                      >
-                        <Minus className="h-4 w-4" />
-                      </button>
-                      <span className="font-mono text-sm font-semibold text-slate-900 tabular-nums">
-                        {rows}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setRows((r) => clamp(r + 1, 2, 10))}
-                        className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center bg-white border border-slate-300 rounded-lg text-slate-700 hover:bg-slate-100 cursor-pointer"
-                        aria-label="Increase rows"
-                      >
-                        <Plus className="h-4 w-4" />
-                      </button>
-                    </div>
+                    ))}
                   </div>
                 </div>
-              </div>
 
-              {/* Optional Secret Answer */}
-              <div>
-                <label htmlFor="secret-answer" className="block text-xs font-medium text-slate-700 mb-1.5">
-                  Secret Answer / Clue (Optional)
-                </label>
-                <input
-                  id="secret-answer"
-                  type="text"
-                  maxLength={120}
-                  value={secretAnswer}
-                  onChange={(e) => setSecretAnswer(e.target.value)}
-                  placeholder="e.g., Golden Gate Bridge"
-                  className="w-full min-h-[44px] px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-600"
-                />
+                {/* Number of Jigsaw Pieces */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-medium text-slate-700">Jigsaw Pieces</span>
+                    <span className="text-xs font-mono font-semibold text-indigo-600 tabular-nums">
+                      {totalPieces} pieces
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {PIECE_PRESETS.map((preset) => {
+                      const active = cols === preset.cols && rows === preset.rows;
+                      return (
+                        <button
+                          key={preset.label}
+                          type="button"
+                          onClick={() => {
+                            setCols(preset.cols);
+                            setRows(preset.rows);
+                          }}
+                          className={`min-h-[38px] px-1.5 py-1 text-xs font-medium rounded-lg border transition-colors cursor-pointer tabular-nums ${
+                            active
+                              ? 'border-indigo-600 bg-indigo-50 text-indigo-700'
+                              : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                          }`}
+                        >
+                          {preset.cols * preset.rows}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Custom Columns & Rows Steppers */}
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between gap-2">
+                      <span className="text-xs text-slate-600">Cols</span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setCols((c) => clamp(c - 1, 2, 10))}
+                          className="h-8 w-8 inline-flex items-center justify-center bg-white border border-slate-300 rounded-md text-slate-700 hover:bg-slate-100 cursor-pointer"
+                          aria-label="Decrease columns"
+                        >
+                          <Minus className="h-3.5 w-3.5" />
+                        </button>
+                        <span className="font-mono text-xs font-semibold text-slate-900 tabular-nums w-5 text-center">
+                          {cols}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setCols((c) => clamp(c + 1, 2, 10))}
+                          className="h-8 w-8 inline-flex items-center justify-center bg-white border border-slate-300 rounded-md text-slate-700 hover:bg-slate-100 cursor-pointer"
+                          aria-label="Increase columns"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between gap-2">
+                      <span className="text-xs text-slate-600">Rows</span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setRows((r) => clamp(r - 1, 2, 10))}
+                          className="h-8 w-8 inline-flex items-center justify-center bg-white border border-slate-300 rounded-md text-slate-700 hover:bg-slate-100 cursor-pointer"
+                          aria-label="Decrease rows"
+                        >
+                          <Minus className="h-3.5 w-3.5" />
+                        </button>
+                        <span className="font-mono text-xs font-semibold text-slate-900 tabular-nums w-5 text-center">
+                          {rows}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setRows((r) => clamp(r + 1, 2, 10))}
+                          className="h-8 w-8 inline-flex items-center justify-center bg-white border border-slate-300 rounded-md text-slate-700 hover:bg-slate-100 cursor-pointer"
+                          aria-label="Increase rows"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Optional Secret Answer */}
+                <div>
+                  <label htmlFor="secret-answer" className="block text-xs font-medium text-slate-700 mb-1">
+                    Secret Answer (Optional)
+                  </label>
+                  <input
+                    id="secret-answer"
+                    type="text"
+                    maxLength={120}
+                    value={secretAnswer}
+                    onChange={(e) => setSecretAnswer(e.target.value)}
+                    placeholder="e.g., Golden Gate Bridge"
+                    className="w-full min-h-[40px] px-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-600"
+                  />
+                </div>
               </div>
 
               <button
                 type="button"
                 onClick={handleStartGame}
                 disabled={!imageDataUrl}
-                className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 rounded-xl transition-colors cursor-pointer"
+                className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 rounded-xl transition-colors cursor-pointer shrink-0"
               >
                 <Play className="h-4 w-4" />
-                <span>Cover with {totalPieces} Pieces & Play</span>
+                <span>Cover with {totalPieces} Pieces &amp; Play</span>
               </button>
             </>
           ) : (
-            <div className="space-y-5">
-              <div>
-                <h2 className="font-display text-lg font-semibold text-slate-900">
-                  Guess What&apos;s Behind
-                </h2>
-              </div>
+            <div className="space-y-4">
+              <h2 className="font-display text-base font-semibold text-slate-900">
+                Guess What&apos;s Behind
+              </h2>
 
-              <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
+              <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
                 <div className="flex items-center justify-between text-xs text-slate-600">
                   <span>Pieces Opened</span>
                   <span className="font-mono font-semibold text-slate-900 tabular-nums">
@@ -958,7 +958,7 @@ export function JigsawGuessGame({ onBack }: JigsawGuessGameProps) {
               </div>
 
               {secretAnswer.trim() && (
-                <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-2.5">
+                <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-medium text-slate-700">Host Secret Answer</span>
                     <button
@@ -978,7 +978,7 @@ export function JigsawGuessGame({ onBack }: JigsawGuessGameProps) {
               <button
                 type="button"
                 onClick={() => setPhase('setup')}
-                className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors cursor-pointer"
+                className="w-full min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors cursor-pointer"
               >
                 <SlidersHorizontal className="h-4 w-4" />
                 <span>Change Picture or Piece Count</span>

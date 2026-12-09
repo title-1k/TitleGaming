@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
 import { Play, Plus, LogOut, Puzzle } from 'lucide-react';
 import { auth, googleProvider } from './lib/firebase';
@@ -45,6 +45,8 @@ export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [avatarFailed, setAvatarFailed] = useState(false);
   const [userGames, setUserGames] = useState<GameEntry[]>([]);
   const [loadingGames, setLoadingGames] = useState(false);
   const [syncError, setSyncError] = useState('');
@@ -54,6 +56,8 @@ export default function App() {
   const [activePlayerGameId, setActivePlayerGameId] = useState<string | null>(null);
   const [playerInitialTab, setPlayerInitialTab] = useState<'details' | 'code' | 'history'>('details');
 
+  const menuRef = useRef<HTMLDivElement | null>(null);
+
   useEffect(() => {
     if (!auth) {
       setAuthReady(true);
@@ -61,9 +65,21 @@ export default function App() {
     }
     const unsub = onAuthStateChanged(auth, (nextUser) => {
       setUser(nextUser);
+      setAvatarFailed(false);
+      setAccountMenuOpen(false);
       setAuthReady(true);
     });
     return unsub;
+  }, []);
+
+  useEffect(() => {
+    const onDocClick = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setAccountMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
   }, []);
 
   useEffect(() => {
@@ -111,6 +127,7 @@ export default function App() {
   const handleSignOut = async () => {
     if (!auth) return;
     setAuthBusy(true);
+    setAccountMenuOpen(false);
     try {
       await signOut(auth);
     } finally {
@@ -141,20 +158,22 @@ export default function App() {
     setActivePlayerGameId(id);
   };
 
+  const userInitial = (user?.displayName || user?.email || 'G').charAt(0).toUpperCase();
+
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
-      {/* 3-Zone Top Bar */}
-      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-xs border-b border-slate-200">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-8">
+    <div className="min-h-dvh lg:h-dvh bg-slate-50 text-slate-900 flex flex-col lg:overflow-hidden">
+      {/* Compact 3-Zone Top Bar with only 1 tab: My Games */}
+      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-xs border-b border-slate-200 shrink-0">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-8">
           <button
             type="button"
             onClick={() => setActiveView('collection')}
-            className="font-display text-xl font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 cursor-pointer"
+            className="font-display text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 cursor-pointer"
           >
             Cartridge
           </button>
 
-          <nav className="flex items-center gap-6 text-sm font-medium">
+          <nav className="flex items-center text-sm font-medium">
             <button
               type="button"
               onClick={() => setActiveView('collection')}
@@ -166,35 +185,53 @@ export default function App() {
             >
               My Games
             </button>
-            <button
-              type="button"
-              onClick={() => setActiveView('jigsaw')}
-              className={`py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                activeView === 'jigsaw'
-                  ? 'border-indigo-600 text-slate-900'
-                  : 'border-transparent text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Jigsaw Guess
-            </button>
           </nav>
 
-          <div className="flex items-center shrink-0">
-            {user ? (
-              <button
-                type="button"
-                onClick={() => setAddModalOpen(true)}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <Plus className="h-4 w-4" />
-                <span>Add Game</span>
-              </button>
+          <div className="flex items-center shrink-0 relative" ref={menuRef}>
+            {authReady && user ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setAccountMenuOpen((o) => !o)}
+                  className="h-9 w-9 rounded-full overflow-hidden border border-slate-300 bg-white flex items-center justify-center hover:ring-2 hover:ring-indigo-500 transition-all cursor-pointer"
+                  aria-label="Google account menu"
+                  title={user.displayName || user.email || 'Google Account'}
+                >
+                  {user.photoURL && !avatarFailed ? (
+                    <img
+                      src={user.photoURL}
+                      alt="Google account"
+                      referrerPolicy="no-referrer"
+                      onError={() => setAvatarFailed(true)}
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <span className="text-xs font-semibold text-indigo-700 bg-indigo-50 h-full w-full flex items-center justify-center">
+                      {userInitial}
+                    </span>
+                  )}
+                </button>
+
+                {accountMenuOpen && (
+                  <div className="absolute right-0 top-11 z-40 w-44 bg-white border border-slate-200 rounded-xl shadow-lg p-1.5">
+                    <button
+                      type="button"
+                      onClick={handleSignOut}
+                      disabled={authBusy}
+                      className="w-full flex items-center gap-2 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
+                    >
+                      <LogOut className="h-3.5 w-3.5" />
+                      <span>Sign Out</span>
+                    </button>
+                  </div>
+                )}
+              </>
             ) : (
               <button
                 type="button"
                 onClick={handleGoogleSignIn}
                 disabled={authBusy}
-                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="inline-flex items-center gap-2 px-3.5 py-1.5 text-xs font-medium text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <GoogleLogo />
                 <span>{authBusy ? 'Signing In...' : 'Sign in with Google'}</span>
@@ -204,9 +241,9 @@ export default function App() {
         </div>
       </header>
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
+      <main className="flex-1 min-h-0 max-w-7xl w-full mx-auto px-4 sm:px-6 py-4 flex flex-col gap-4 lg:overflow-hidden">
         {syncError && (
-          <div className="p-4 bg-rose-50 border border-rose-200 rounded-xl text-sm text-rose-700">
+          <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-700 shrink-0">
             {syncError}
           </div>
         )}
@@ -214,120 +251,78 @@ export default function App() {
         {activeView === 'jigsaw' ? (
           <JigsawGuessGame onBack={() => setActiveView('collection')} />
         ) : (
-          <>
-            {/* Collection Header & Google Account Bar */}
-            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-5">
-              <div>
-                <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-slate-900">
-                  My Built Games
-                </h1>
-              </div>
+          <div className="flex-1 min-h-0 flex flex-col gap-4">
+            <div className="flex items-center justify-between gap-4 shrink-0">
+              <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
+                My Built Games
+              </h1>
 
-              <div className="flex flex-wrap items-center gap-3 shrink-0">
-                {authReady && user ? (
-                  <div className="flex items-center gap-3 bg-white border border-slate-200 rounded-xl px-3.5 py-2">
-                    <div className="text-left">
-                      <p className="text-xs font-semibold text-slate-900 leading-tight">
-                        {user.displayName || 'Google Account'}
-                      </p>
-                      <p className="text-xs text-slate-500 leading-tight">{user.email}</p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={handleSignOut}
-                      disabled={authBusy}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                    >
-                      <LogOut className="h-3.5 w-3.5" />
-                      <span>Sign Out</span>
-                    </button>
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={handleGoogleSignIn}
-                    disabled={authBusy}
-                    className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                  >
-                    <GoogleLogo />
-                    <span>{authBusy ? 'Signing In...' : 'Sign in with Google'}</span>
-                  </button>
-                )}
-
-                {!user && (
-                  <button
-                    type="button"
-                    onClick={() => setAddModalOpen(true)}
-                    className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                  >
-                    <Plus className="h-4 w-4" />
-                    <span>Add Game</span>
-                  </button>
-                )}
-              </div>
+              <button
+                type="button"
+                onClick={() => setAddModalOpen(true)}
+                className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Plus className="h-4 w-4" />
+                <span>Add Game</span>
+              </button>
             </div>
 
-            {/* Built Games Grid — Only user-built games (starting with Jigsaw Picture Guess) */}
             {loadingGames ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
                 <div className="bg-white border border-slate-200 rounded-xl overflow-hidden animate-pulse">
-                  <div className="aspect-[4/3] bg-slate-200" />
-                  <div className="p-5 space-y-3">
+                  <div className="aspect-[16/10] bg-slate-200" />
+                  <div className="p-4 space-y-2">
                     <div className="h-5 bg-slate-200 rounded w-2/3" />
-                    <div className="h-4 bg-slate-100 rounded w-full" />
                   </div>
                 </div>
               </div>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-                {/* Jigsaw Picture Guess Card */}
-                <article className="group bg-white border border-slate-200 rounded-xl overflow-hidden flex flex-col transition-colors hover:border-slate-300">
-                  <button
-                    type="button"
-                    onClick={() => setActiveView('jigsaw')}
-                    className="relative aspect-[4/3] w-full text-left overflow-hidden bg-slate-900 cursor-pointer focus-visible:outline-2 focus-visible:outline-indigo-600"
-                    aria-label="Open Jigsaw Picture Guess"
-                  >
-                    <svg
-                      viewBox="0 0 400 300"
-                      className="w-full h-full"
-                      aria-hidden="true"
+              <div className="flex-1 min-h-0 overflow-y-auto pr-1">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 pb-2">
+                  {/* Jigsaw Picture Guess Card */}
+                  <article className="group bg-white border border-slate-200 rounded-xl overflow-hidden flex flex-col transition-colors hover:border-slate-300">
+                    <button
+                      type="button"
+                      onClick={() => setActiveView('jigsaw')}
+                      className="relative aspect-[16/10] w-full text-left overflow-hidden bg-slate-900 cursor-pointer focus-visible:outline-2 focus-visible:outline-indigo-600"
+                      aria-label="Open Jigsaw Picture Guess"
                     >
-                      <defs>
-                        <linearGradient id="jigsawSky" x1="0" y1="0" x2="1" y2="1">
-                          <stop offset="0%" stopColor="#4f46e5" />
-                          <stop offset="100%" stopColor="#0ea5e9" />
-                        </linearGradient>
-                      </defs>
-                      <rect width="400" height="300" fill="url(#jigsawSky)" />
-                      <circle cx="290" cy="95" r="36" fill="#fbbf24" opacity="0.9" />
-                      <path d="M0 240 L110 150 L210 220 L310 135 L400 215 L400 300 L0 300 Z" fill="#0f172a" opacity="0.45" />
-                      {/* Covered Jigsaw Tiles Overlay */}
-                      <rect x="0" y="0" width="133" height="150" fill="#1e293b" stroke="#94a3b8" strokeWidth="2" />
-                      <rect x="133" y="0" width="134" height="150" fill="#1e293b" stroke="#94a3b8" strokeWidth="2" />
-                      <rect x="267" y="150" width="133" height="150" fill="#1e293b" stroke="#94a3b8" strokeWidth="2" />
-                      <rect x="0" y="150" width="133" height="150" fill="#1e293b" stroke="#94a3b8" strokeWidth="2" />
-                      <text x="66" y="80" textAnchor="middle" fill="#f8fafc" fontSize="26" fontWeight="700" fontFamily="monospace">1</text>
-                      <text x="200" y="80" textAnchor="middle" fill="#f8fafc" fontSize="26" fontWeight="700" fontFamily="monospace">2</text>
-                      <text x="66" y="232" textAnchor="middle" fill="#f8fafc" fontSize="26" fontWeight="700" fontFamily="monospace">4</text>
-                      <text x="333" y="232" textAnchor="middle" fill="#f8fafc" fontSize="26" fontWeight="700" fontFamily="monospace">6</text>
-                    </svg>
-                  </button>
+                      <svg
+                        viewBox="0 0 400 250"
+                        className="w-full h-full"
+                        aria-hidden="true"
+                      >
+                        <defs>
+                          <linearGradient id="jigsawSky" x1="0" y1="0" x2="1" y2="1">
+                            <stop offset="0%" stopColor="#4f46e5" />
+                            <stop offset="100%" stopColor="#0ea5e9" />
+                          </linearGradient>
+                        </defs>
+                        <rect width="400" height="250" fill="url(#jigsawSky)" />
+                        <circle cx="290" cy="80" r="32" fill="#fbbf24" opacity="0.9" />
+                        <path d="M0 205 L110 125 L210 185 L310 110 L400 180 L400 250 L0 250 Z" fill="#0f172a" opacity="0.45" />
+                        <rect x="0" y="0" width="133" height="125" fill="#1e293b" stroke="#94a3b8" strokeWidth="2" />
+                        <rect x="133" y="0" width="134" height="125" fill="#1e293b" stroke="#94a3b8" strokeWidth="2" />
+                        <rect x="267" y="125" width="133" height="125" fill="#1e293b" stroke="#94a3b8" strokeWidth="2" />
+                        <rect x="0" y="125" width="133" height="125" fill="#1e293b" stroke="#94a3b8" strokeWidth="2" />
+                        <text x="66" y="68" textAnchor="middle" fill="#f8fafc" fontSize="24" fontWeight="700" fontFamily="monospace">1</text>
+                        <text x="200" y="68" textAnchor="middle" fill="#f8fafc" fontSize="24" fontWeight="700" fontFamily="monospace">2</text>
+                        <text x="66" y="193" textAnchor="middle" fill="#f8fafc" fontSize="24" fontWeight="700" fontFamily="monospace">4</text>
+                        <text x="333" y="193" textAnchor="middle" fill="#f8fafc" fontSize="24" fontWeight="700" fontFamily="monospace">6</text>
+                      </svg>
+                    </button>
 
-                  <div className="p-5 flex-1 flex flex-col justify-between gap-4">
-                    <div className="flex items-start justify-between gap-3">
+                    <div className="p-4 flex items-center justify-between gap-3">
                       <div className="min-w-0 flex-1">
-                        <h3 className="font-display text-lg font-semibold text-slate-900 truncate">
+                        <h3 className="font-display text-base font-semibold text-slate-900 truncate">
                           Jigsaw Picture Guess
                         </h3>
-                        <p className="mt-1 text-xs text-slate-500 truncate">
-                          Puzzle
+                        <p className="text-xs text-slate-500 flex items-center gap-1.5 mt-0.5">
+                          <Puzzle className="h-3.5 w-3.5 text-indigo-600 shrink-0" />
+                          <span>Puzzle</span>
                         </p>
                       </div>
-                      <Puzzle className="h-4 w-4 text-indigo-600 shrink-0 mt-1" />
-                    </div>
 
-                    <div className="pt-3 border-t border-slate-100 flex items-center justify-end">
                       <button
                         type="button"
                         onClick={() => setActiveView('jigsaw')}
@@ -337,22 +332,22 @@ export default function App() {
                         <span>Play</span>
                       </button>
                     </div>
-                  </div>
-                </article>
+                  </article>
 
-                {/* User's Saved Custom Games from Firestore */}
-                {userGames.map((game) => (
-                  <GameCard
-                    key={game.id}
-                    game={game}
-                    onPlay={(g) => handleOpenGame(g, 'details')}
-                    onInspect={(g) => handleOpenGame(g, 'code')}
-                    onToggleFavorite={handleToggleFavorite}
-                  />
-                ))}
+                  {/* User's Saved Custom Games from Firestore */}
+                  {userGames.map((game) => (
+                    <GameCard
+                      key={game.id}
+                      game={game}
+                      onPlay={(g) => handleOpenGame(g, 'details')}
+                      onInspect={(g) => handleOpenGame(g, 'code')}
+                      onToggleFavorite={handleToggleFavorite}
+                    />
+                  ))}
+                </div>
               </div>
             )}
-          </>
+          </div>
         )}
       </main>
 
