@@ -1,0 +1,144 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidTags(tags) {
+      return tags is list &&
+        tags.size() <= 8 &&
+        (tags.size() == 0 || (tags[0] is string && tags[0].size() >= 1 && tags[0].size() <= 32));
+    }
+
+    function isValidGame(data) {
+      return data.keys().hasAll([
+          'ownerId', 'title', 'summary', 'genre', 'aiTool', 'status',
+          'prompt', 'notes', 'controls', 'sourceType', 'htmlCode',
+          'externalUrl', 'coverImage', 'coverTheme', 'favorite',
+          'playCount', 'version', 'tags', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'title', 'summary', 'genre', 'aiTool', 'status',
+          'prompt', 'notes', 'controls', 'sourceType', 'htmlCode',
+          'externalUrl', 'coverImage', 'coverTheme', 'favorite',
+          'playCount', 'version', 'tags', 'createdAt', 'updatedAt'
+        ]) &&
+        data.ownerId is string &&
+        data.ownerId == request.auth.uid &&
+        isValidId(data.ownerId) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+        data.summary is string && data.summary.size() <= 500 &&
+        data.genre is string && data.genre in ['Arcade', 'Puzzle', 'Strategy', 'Action', 'Simulation', 'Word & Trivia', 'Sandbox'] &&
+        data.aiTool is string && data.aiTool.size() >= 1 && data.aiTool.size() <= 60 &&
+        data.status is string && data.status in ['Concept', 'Prototype', 'Playable', 'Shipped'] &&
+        data.prompt is string && data.prompt.size() <= 8000 &&
+        data.notes is string && data.notes.size() <= 4000 &&
+        data.controls is string && data.controls.size() <= 500 &&
+        data.sourceType is string && data.sourceType in ['html', 'url'] &&
+        data.htmlCode is string && data.htmlCode.size() <= 250000 &&
+        data.externalUrl is string && data.externalUrl.size() <= 500 &&
+        data.coverImage is string && data.coverImage.size() <= 500 &&
+        data.coverTheme is string && data.coverTheme in ['indigo', 'emerald', 'amber', 'rose', 'slate', 'cyan'] &&
+        data.favorite is bool &&
+        data.playCount is int && data.playCount >= 0 && data.playCount <= 10000000 &&
+        data.version is string && data.version.size() >= 1 && data.version.size() <= 24 &&
+        isValidTags(data.tags) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidRevision(data) {
+      return data.keys().hasAll([
+          'ownerId', 'version', 'prompt', 'htmlCode', 'aiTool', 'notes', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'version', 'prompt', 'htmlCode', 'aiTool', 'notes', 'createdAt'
+        ]) &&
+        data.ownerId is string &&
+        data.ownerId == request.auth.uid &&
+        isValidId(data.ownerId) &&
+        data.version is string && data.version.size() >= 1 && data.version.size() <= 24 &&
+        data.prompt is string && data.prompt.size() <= 8000 &&
+        data.htmlCode is string && data.htmlCode.size() <= 250000 &&
+        data.aiTool is string && data.aiTool.size() >= 1 && data.aiTool.size() <= 60 &&
+        data.notes is string && data.notes.size() <= 4000 &&
+        data.createdAt is timestamp;
+    }
+
+    match /games/{gameId} {
+      allow get: if isSignedIn() && isValidId(gameId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isVerifiedUser() &&
+        isValidId(gameId) &&
+        isValidGame(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() &&
+        isValidId(gameId) &&
+        isValidGame(incoming()) &&
+        existing().ownerId == request.auth.uid &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'summary', 'genre', 'aiTool', 'status', 'prompt',
+            'notes', 'controls', 'sourceType', 'htmlCode', 'externalUrl',
+            'coverImage', 'coverTheme', 'version', 'tags', 'updatedAt'
+          ]) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['favorite', 'updatedAt']) ||
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['playCount', 'updatedAt']) &&
+            incoming().playCount == existing().playCount + 1
+          )
+        );
+      allow delete: if isVerifiedUser() && isValidId(gameId) && existing().ownerId == request.auth.uid;
+
+      match /revisions/{revisionId} {
+        allow get: if isSignedIn() &&
+          isValidId(gameId) &&
+          isValidId(revisionId) &&
+          get(/databases/$(database)/documents/games/$(gameId)).data.ownerId == request.auth.uid;
+        allow list: if isSignedIn() &&
+          isValidId(gameId) &&
+          get(/databases/$(database)/documents/games/$(gameId)).data.ownerId == request.auth.uid;
+        allow create: if isVerifiedUser() &&
+          isValidId(gameId) &&
+          isValidId(revisionId) &&
+          isValidRevision(incoming()) &&
+          incoming().createdAt == request.time &&
+          exists(/databases/$(database)/documents/games/$(gameId)) &&
+          get(/databases/$(database)/documents/games/$(gameId)).data.ownerId == request.auth.uid;
+        allow update: if false;
+        allow delete: if isVerifiedUser() &&
+          isValidId(gameId) &&
+          isValidId(revisionId) &&
+          get(/databases/$(database)/documents/games/$(gameId)).data.ownerId == request.auth.uid;
+      }
+    }
+  }
+}

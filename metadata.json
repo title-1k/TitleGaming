@@ -1,0 +1,6 @@
+{
+  "name": "Cartridge",
+  "description": "Collect, organize, play, and iterate on all the games you create with AI.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

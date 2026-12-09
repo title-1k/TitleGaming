@@ -1,0 +1,200 @@
+{
+  "entities": {
+    "Game": {
+      "title": "Game",
+      "description": "A collected AI-created game cartridge with prompt log, metadata, and playable HTML5 code or external URL.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the user who owns this game entry."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Display title of the game."
+        },
+        "summary": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Concise pitch or description of gameplay."
+        },
+        "genre": {
+          "type": "string",
+          "enum": ["Arcade", "Puzzle", "Strategy", "Action", "Simulation", "Word & Trivia", "Sandbox"],
+          "description": "Primary gameplay genre."
+        },
+        "aiTool": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "AI model or tool used to generate the game."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Concept", "Prototype", "Playable", "Shipped"],
+          "description": "Build readiness status."
+        },
+        "prompt": {
+          "type": "string",
+          "maxLength": 8000,
+          "description": "Original or latest AI prompt used to create the game."
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 4000,
+          "description": "Creator iteration notes and design log."
+        },
+        "controls": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Keyboard, mouse, or touch controls summary."
+        },
+        "sourceType": {
+          "type": "string",
+          "enum": ["html", "url"],
+          "description": "Whether the game runs from embedded HTML5 code or an external URL."
+        },
+        "htmlCode": {
+          "type": "string",
+          "maxLength": 250000,
+          "description": "Self-contained HTML5/CSS/JS game source."
+        },
+        "externalUrl": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "External playable URL if hosted elsewhere."
+        },
+        "coverImage": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Optional cover image path or empty string."
+        },
+        "coverTheme": {
+          "type": "string",
+          "enum": ["indigo", "emerald", "amber", "rose", "slate", "cyan"],
+          "description": "Fallback cartridge artwork theme color."
+        },
+        "favorite": {
+          "type": "boolean",
+          "description": "Whether the user pinned this game as a favorite."
+        },
+        "playCount": {
+          "type": "integer",
+          "description": "Total number of times launched by the user."
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24,
+          "description": "Build version label such as 1.0."
+        },
+        "tags": {
+          "type": "array",
+          "description": "Up to 8 short descriptor tags."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "summary",
+        "genre",
+        "aiTool",
+        "status",
+        "prompt",
+        "notes",
+        "controls",
+        "sourceType",
+        "htmlCode",
+        "externalUrl",
+        "coverImage",
+        "coverTheme",
+        "favorite",
+        "playCount",
+        "version",
+        "tags",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "GameRevision": {
+      "title": "GameRevision",
+      "description": "Immutable snapshot of a game build and prompt during AI iteration.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the game owner."
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24,
+          "description": "Snapshot version label."
+        },
+        "prompt": {
+          "type": "string",
+          "maxLength": 8000,
+          "description": "Prompt used for this revision."
+        },
+        "htmlCode": {
+          "type": "string",
+          "maxLength": 250000,
+          "description": "HTML5 game code for this revision."
+        },
+        "aiTool": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "AI model used for this revision."
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 4000,
+          "description": "Changelog or iteration note."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "version",
+        "prompt",
+        "htmlCode",
+        "aiTool",
+        "notes",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/games/{gameId}": {
+      "schema": { "$ref": "#/entities/Game" },
+      "description": "User-owned collection of AI-created game cartridges."
+    },
+    "/games/{gameId}/revisions/{revisionId}": {
+      "schema": { "$ref": "#/entities/GameRevision" },
+      "description": "Immutable prompt and code revision snapshots belonging to a parent game."
+    }
+  }
+}
