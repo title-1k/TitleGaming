@@ -109,6 +109,10 @@ export function subscribeUserGames(
   onData: (games: GameEntry[]) => void,
   onError: (err: Error) => void
 ): () => void {
+  if (!db) {
+    onData([]);
+    return () => {};
+  }
   const q = query(
     collection(db, GAMES_COLLECTION),
     where('ownerId', '==', uid),
@@ -134,6 +138,7 @@ export function subscribeUserGames(
 }
 
 export async function createGameEntry(uid: string, input: GameDraftInput): Promise<string> {
+  if (!db) throw new Error('Firebase is not configured.');
   const gameId = generateSafeId('game');
   const docRef = doc(db, GAMES_COLLECTION, gameId);
   const sanitized = sanitizeDraft(input, uid);
@@ -167,6 +172,7 @@ export async function createGameEntry(uid: string, input: GameDraftInput): Promi
 }
 
 export async function importMultipleGames(uid: string, inputs: GameDraftInput[]): Promise<number> {
+  if (!db) throw new Error('Firebase is not configured.');
   const subset = inputs.slice(0, 10);
   if (subset.length === 0) return 0;
 
@@ -197,6 +203,7 @@ export async function updateGameEntry(
   saveRevisionSnapshot = false,
   revisionNote = ''
 ): Promise<void> {
+  if (!db) throw new Error('Firebase is not configured.');
   const docRef = doc(db, GAMES_COLLECTION, gameId);
   const sanitized = sanitizeDraft(input, uid);
 
@@ -239,6 +246,7 @@ export async function updateGameEntry(
 }
 
 export async function toggleFavoriteGame(gameId: string, favorite: boolean): Promise<void> {
+  if (!db) throw new Error('Firebase is not configured.');
   const docRef = doc(db, GAMES_COLLECTION, gameId);
   try {
     await updateDoc(docRef, {
@@ -251,6 +259,7 @@ export async function toggleFavoriteGame(gameId: string, favorite: boolean): Pro
 }
 
 export async function incrementGamePlayCount(gameId: string): Promise<void> {
+  if (!db) return;
   const docRef = doc(db, GAMES_COLLECTION, gameId);
   try {
     await updateDoc(docRef, {
@@ -263,6 +272,7 @@ export async function incrementGamePlayCount(gameId: string): Promise<void> {
 }
 
 export async function deleteGameEntry(gameId: string): Promise<void> {
+  if (!db) throw new Error('Firebase is not configured.');
   const docRef = doc(db, GAMES_COLLECTION, gameId);
   try {
     const revSnap = await getDocs(query(collection(db, GAMES_COLLECTION, gameId, 'revisions'), limit(50)));
@@ -280,6 +290,7 @@ export async function deleteGameEntry(gameId: string): Promise<void> {
 }
 
 export async function loadGameRevisions(gameId: string): Promise<GameRevision[]> {
+  if (!db) return [];
   const path = `${GAMES_COLLECTION}/${gameId}/revisions`;
   try {
     const q = query(collection(db, GAMES_COLLECTION, gameId, 'revisions'), orderBy('createdAt', 'desc'), limit(25));

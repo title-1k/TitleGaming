@@ -60,9 +60,11 @@ export function GameCard({ game, onPlay, onInspect, onToggleFavorite }: GameCard
           </button>
         </div>
 
-        <p className="text-sm text-slate-600 leading-relaxed line-clamp-2 flex-1">
-          {game.summary || 'No description added yet.'}
-        </p>
+        {game.summary.trim() && (
+          <p className="text-sm text-slate-600 leading-relaxed line-clamp-2 flex-1">
+            {game.summary}
+          </p>
+        )}
 
         <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-3">
           <div className="text-xs font-mono text-slate-500 tabular-nums truncate">

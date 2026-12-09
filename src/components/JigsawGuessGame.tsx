@@ -508,9 +508,6 @@ export function JigsawGuessGame({ onBack }: JigsawGuessGameProps) {
             <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
               Jigsaw Picture Guess
             </h1>
-            <p className="text-sm text-slate-600">
-              Import a picture, pinch or drag to frame it, choose how many jigsaw pieces, and let others guess what is behind it.
-            </p>
           </div>
         </div>
 
@@ -587,12 +584,9 @@ export function JigsawGuessGame({ onBack }: JigsawGuessGameProps) {
                     <ImagePlus className="h-7 w-7" />
                   </div>
                   <p className="font-display text-lg font-semibold text-white">
-                    Import a picture to begin
+                    Import Picture
                   </p>
-                  <p className="mt-1.5 text-sm text-slate-400 max-w-xs leading-relaxed">
-                    Choose any photo from your iPhone, iPad, or computer. You can pinch to expand or shrink it before covering it with jigsaw pieces.
-                  </p>
-                  <span className="mt-5 px-4 py-2.5 text-xs font-medium text-white bg-indigo-600 rounded-lg">
+                  <span className="mt-4 px-4 py-2.5 text-xs font-medium text-white bg-indigo-600 rounded-lg">
                     Choose Picture
                   </span>
                   <input
@@ -701,7 +695,7 @@ export function JigsawGuessGame({ onBack }: JigsawGuessGameProps) {
           {imageDataUrl && phase === 'setup' && (
             <div className="pt-2 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100">
               <p className="text-xs text-slate-500">
-                Pinch with two fingers (or scroll wheel) to expand/shrink · Drag with one finger to move
+                Pinch to zoom · Drag to move
               </p>
               <div className="flex items-center gap-2">
                 <button
@@ -805,9 +799,6 @@ export function JigsawGuessGame({ onBack }: JigsawGuessGameProps) {
                 <h2 className="font-display text-lg font-semibold text-slate-900">
                   Jigsaw Setup
                 </h2>
-                <p className="mt-1 text-xs text-slate-600 leading-relaxed">
-                  Adjust the frame shape and choose how many jigsaw pieces will cover your picture.
-                </p>
               </div>
 
               {/* Aspect Ratio */}
@@ -949,9 +940,6 @@ export function JigsawGuessGame({ onBack }: JigsawGuessGameProps) {
                 <h2 className="font-display text-lg font-semibold text-slate-900">
                   Guess What&apos;s Behind
                 </h2>
-                <p className="mt-1 text-sm text-slate-600 leading-relaxed">
-                  Ask players to pick a piece number and tap it to reveal a clue. Keep opening pieces until someone guesses the picture!
-                </p>
               </div>
 
               <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-2">

@@ -55,6 +55,10 @@ export default function App() {
   const [playerInitialTab, setPlayerInitialTab] = useState<'details' | 'code' | 'history'>('details');
 
   useEffect(() => {
+    if (!auth) {
+      setAuthReady(true);
+      return;
+    }
     const unsub = onAuthStateChanged(auth, (nextUser) => {
       setUser(nextUser);
       setAuthReady(true);
@@ -89,6 +93,10 @@ export default function App() {
   const activePlayerGame = userGames.find((g) => g.id === activePlayerGameId) || null;
 
   const handleGoogleSignIn = async () => {
+    if (!auth) {
+      setSyncError('Firebase config is missing. Add VITE_FIREBASE_* environment variables to enable Google Sign-In.');
+      return;
+    }
     setAuthBusy(true);
     setSyncError('');
     try {
@@ -101,6 +109,7 @@ export default function App() {
   };
 
   const handleSignOut = async () => {
+    if (!auth) return;
     setAuthBusy(true);
     try {
       await signOut(auth);
@@ -212,9 +221,6 @@ export default function App() {
                 <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-slate-900">
                   My Built Games
                 </h1>
-                <p className="mt-1.5 text-sm sm:text-base text-slate-600">
-                  Your personal collection of games built and imported here.
-                </p>
               </div>
 
               <div className="flex flex-wrap items-center gap-3 shrink-0">
@@ -308,27 +314,20 @@ export default function App() {
                     </svg>
                   </button>
 
-                  <div className="p-5 flex-1 flex flex-col gap-3">
+                  <div className="p-5 flex-1 flex flex-col justify-between gap-4">
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0 flex-1">
                         <h3 className="font-display text-lg font-semibold text-slate-900 truncate">
                           Jigsaw Picture Guess
                         </h3>
                         <p className="mt-1 text-xs text-slate-500 truncate">
-                          Puzzle · Pinch &amp; Reveal
+                          Puzzle
                         </p>
                       </div>
                       <Puzzle className="h-4 w-4 text-indigo-600 shrink-0 mt-1" />
                     </div>
 
-                    <p className="text-sm text-slate-600 leading-relaxed flex-1">
-                      Import any picture, pinch to expand or shrink it, choose the number of jigsaw pieces, and let players guess what is behind.
-                    </p>
-
-                    <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-3">
-                      <span className="text-xs font-mono text-slate-500">
-                        Touch &amp; Desktop
-                      </span>
+                    <div className="pt-3 border-t border-slate-100 flex items-center justify-end">
                       <button
                         type="button"
                         onClick={() => setActiveView('jigsaw')}
