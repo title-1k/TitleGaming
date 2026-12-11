@@ -1,5 +1,13 @@
 import { initializeApp } from 'firebase/app';
-import { Auth, getAuth, GoogleAuthProvider } from 'firebase/auth';
+import {
+  Auth,
+  getAuth,
+  GoogleAuthProvider,
+  onAuthStateChanged,
+  signInWithPopup,
+  signOut,
+  User,
+} from 'firebase/auth';
 import { doc, Firestore, getDocFromServer, getFirestore } from 'firebase/firestore';
 
 interface FirebaseAppletConfig {
@@ -36,6 +44,8 @@ const firebaseConfig: FirebaseAppletConfig | null =
 
 export const isFirebaseConfigured = Boolean(firebaseConfig);
 
+export const SCOPES = ['https://www.googleapis.com/auth/drive.file'] as const;
+
 const app = firebaseConfig ? initializeApp(firebaseConfig) : null;
 export const db: Firestore | null = app
   ? firebaseConfig?.firestoreDatabaseId
@@ -43,7 +53,78 @@ export const db: Firestore | null = app
     : getFirestore(app)
   : null;
 export const auth: Auth | null = app ? getAuth(app) : null;
+
 export const googleProvider = new GoogleAuthProvider();
+googleProvider.setCustomParameters({ prompt: 'select_account' });
+
+export const driveGoogleProvider = new GoogleAuthProvider();
+for (const scope of SCOPES) {
+  driveGoogleProvider.addScope(scope);
+}
+driveGoogleProvider.setCustomParameters({ prompt: 'select_account' });
+
+// In-memory OAuth access token cache (never persisted to localStorage or sessionStorage)
+let cachedDriveAccessToken: string | null = null;
+const tokenListeners = new Set<(hasToken: boolean) => void>();
+
+function notifyTokenListeners(): void {
+  const hasToken = Boolean(cachedDriveAccessToken);
+  tokenListeners.forEach((listener) => listener(hasToken));
+}
+
+export function subscribeDriveTokenStatus(listener: (hasToken: boolean) => void): () => void {
+  tokenListeners.add(listener);
+  listener(Boolean(cachedDriveAccessToken));
+  return () => {
+    tokenListeners.delete(listener);
+  };
+}
+
+export function getDriveAccessToken(): string | null {
+  return cachedDriveAccessToken;
+}
+
+export function clearDriveAccessToken(): void {
+  cachedDriveAccessToken = null;
+  notifyTokenListeners();
+}
+
+export async function signInWithGoogle(requestDriveAccess = false): Promise<{
+  user: User;
+  accessToken: string | null;
+}> {
+  if (!auth) {
+    throw new Error('Firebase config is missing. Add VITE_FIREBASE_* environment variables to enable Google Sign-In.');
+  }
+  const provider = requestDriveAccess ? driveGoogleProvider : googleProvider;
+  const result = await signInWithPopup(auth, provider);
+  const credential = GoogleAuthProvider.credentialFromResult(result);
+  if (requestDriveAccess && credential?.accessToken) {
+    cachedDriveAccessToken = credential.accessToken;
+    notifyTokenListeners();
+  } else if (!requestDriveAccess && credential?.accessToken && cachedDriveAccessToken) {
+    // Keep existing Drive token if same user signed in without Drive scopes
+    notifyTokenListeners();
+  }
+  return {
+    user: result.user,
+    accessToken: cachedDriveAccessToken,
+  };
+}
+
+export async function signOutGoogle(): Promise<void> {
+  if (!auth) return;
+  await signOut(auth);
+  clearDriveAccessToken();
+}
+
+if (auth) {
+  onAuthStateChanged(auth, (user) => {
+    if (!user) {
+      clearDriveAccessToken();
+    }
+  });
+}
 
 export enum OperationType {
   CREATE = 'create',

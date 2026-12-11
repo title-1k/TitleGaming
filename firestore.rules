@@ -89,6 +89,61 @@ service cloud.firestore {
         data.createdAt is timestamp;
     }
 
+    function isValidJigsawLevel(data) {
+      return data.keys().hasAll([
+          'ownerId', 'levelNumber', 'title', 'driveFileId', 'imageUrl',
+          'aspect', 'cols', 'rows', 'scale', 'offsetX', 'offsetY',
+          'secretAnswer', 'published', 'allowedEmail', 'playerAccessKey',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'levelNumber', 'title', 'driveFileId', 'imageUrl',
+          'aspect', 'cols', 'rows', 'scale', 'offsetX', 'offsetY',
+          'secretAnswer', 'published', 'allowedEmail', 'playerAccessKey',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.ownerId is string &&
+        data.ownerId == request.auth.uid &&
+        isValidId(data.ownerId) &&
+        data.levelNumber is int && data.levelNumber >= 1 && data.levelNumber <= 999 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+        data.driveFileId is string && data.driveFileId.size() <= 200 &&
+        data.imageUrl is string && data.imageUrl.size() >= 1 && data.imageUrl.size() <= 1000 &&
+        data.imageUrl.matches('^https://.*') &&
+        data.aspect is string && data.aspect in ['4:3', '1:1', '3:4'] &&
+        data.cols is int && data.cols >= 2 && data.cols <= 10 &&
+        data.rows is int && data.rows >= 2 && data.rows <= 10 &&
+        data.scale is number && data.scale >= 0.3 && data.scale <= 5 &&
+        data.offsetX is number && data.offsetX >= -120 && data.offsetX <= 120 &&
+        data.offsetY is number && data.offsetY >= -120 && data.offsetY <= 120 &&
+        data.secretAnswer is string && data.secretAnswer.size() <= 120 &&
+        data.published is bool &&
+        data.allowedEmail is string && data.allowedEmail.size() <= 120 &&
+        data.allowedEmail == data.allowedEmail.lower() &&
+        data.playerAccessKey is string && data.playerAccessKey.size() >= 1 && data.playerAccessKey.size() <= 130 &&
+        (
+          (!data.published && data.playerAccessKey == 'draft') ||
+          (data.published && data.allowedEmail == '' && data.playerAccessKey == 'all') ||
+          (data.published && data.allowedEmail != '' && data.playerAccessKey == 'email:' + data.allowedEmail)
+        ) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function canReadJigsawLevel(levelData) {
+      return levelData.ownerId == request.auth.uid ||
+        (
+          isVerifiedUser() &&
+          (
+            levelData.playerAccessKey == 'all' ||
+            (
+              request.auth.token.email is string &&
+              levelData.playerAccessKey == 'email:' + request.auth.token.email.lower()
+            )
+          )
+        );
+    }
+
     match /games/{gameId} {
       allow get: if isSignedIn() && isValidId(gameId) && existing().ownerId == request.auth.uid;
       allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
@@ -139,6 +194,30 @@ service cloud.firestore {
           isValidId(revisionId) &&
           get(/databases/$(database)/documents/games/$(gameId)).data.ownerId == request.auth.uid;
       }
+    }
+
+    match /jigsawLevels/{levelId} {
+      allow get: if isSignedIn() && isValidId(levelId) && canReadJigsawLevel(existing());
+      allow list: if isSignedIn() && canReadJigsawLevel(existing());
+      allow create: if isVerifiedUser() &&
+        isValidId(levelId) &&
+        isValidJigsawLevel(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() &&
+        isValidId(levelId) &&
+        isValidJigsawLevel(incoming()) &&
+        existing().ownerId == request.auth.uid &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'levelNumber', 'title', 'driveFileId', 'imageUrl',
+          'aspect', 'cols', 'rows', 'scale', 'offsetX', 'offsetY',
+          'secretAnswer', 'published', 'allowedEmail', 'playerAccessKey',
+          'updatedAt'
+        ]);
+      allow delete: if isVerifiedUser() && isValidId(levelId) && existing().ownerId == request.auth.uid;
     }
   }
 }

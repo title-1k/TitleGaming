@@ -185,6 +185,116 @@
         "notes",
         "createdAt"
       ]
+    },
+    "JigsawLevel": {
+      "title": "JigsawLevel",
+      "description": "A shared Jigsaw Picture Guess level backed by a Google Drive picture.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the creator who owns this level."
+        },
+        "levelNumber": {
+          "type": "integer",
+          "description": "Display order number for the level (1-999)."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Display title of the level."
+        },
+        "driveFileId": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Google Drive file ID for the uploaded picture."
+        },
+        "imageUrl": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000,
+          "pattern": "^https://.*",
+          "description": "HTTPS image URL served from Google Drive."
+        },
+        "aspect": {
+          "type": "string",
+          "enum": ["4:3", "1:1", "3:4"],
+          "description": "Frame aspect ratio."
+        },
+        "cols": {
+          "type": "integer",
+          "description": "Number of jigsaw columns (2-10)."
+        },
+        "rows": {
+          "type": "integer",
+          "description": "Number of jigsaw rows (2-10)."
+        },
+        "scale": {
+          "type": "number",
+          "description": "Picture zoom scale inside the frame."
+        },
+        "offsetX": {
+          "type": "number",
+          "description": "Horizontal frame offset percentage."
+        },
+        "offsetY": {
+          "type": "number",
+          "description": "Vertical frame offset percentage."
+        },
+        "secretAnswer": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Optional answer to guess."
+        },
+        "published": {
+          "type": "boolean",
+          "description": "Whether the level is visible in Player Mode."
+        },
+        "allowedEmail": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Optional lowercase player Gmail address; empty string allows any signed-in Google account."
+        },
+        "playerAccessKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 130,
+          "description": "Rule-enforced access key ('draft', 'all', or 'email:<lowercase_email>')."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "levelNumber",
+        "title",
+        "driveFileId",
+        "imageUrl",
+        "aspect",
+        "cols",
+        "rows",
+        "scale",
+        "offsetX",
+        "offsetY",
+        "secretAnswer",
+        "published",
+        "allowedEmail",
+        "playerAccessKey",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -195,6 +305,10 @@
     "/games/{gameId}/revisions/{revisionId}": {
       "schema": { "$ref": "#/entities/GameRevision" },
       "description": "Immutable prompt and code revision snapshots belonging to a parent game."
+    },
+    "/jigsawLevels/{levelId}": {
+      "schema": { "$ref": "#/entities/JigsawLevel" },
+      "description": "Creator-authored jigsaw levels shared with verified Gmail players."
     }
   }
 }
