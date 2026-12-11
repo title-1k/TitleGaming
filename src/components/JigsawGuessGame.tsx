@@ -5,6 +5,7 @@ import {
   ArrowRight,
   Check,
   CheckCircle2,
+  CloudUpload,
   Copy,
   Eye,
   EyeOff,
@@ -36,6 +37,7 @@ import {
   getDriveFallbackImageUrl,
   pickPictureFromGoogleDrive,
   SelectedDrivePicture,
+  uploadPictureToDrive,
 } from '../services/driveService';
 import {
   createJigsawLevel,
@@ -74,6 +76,12 @@ const ASPECT_DIMENSIONS: Record<BoardAspect, { w: number; h: number; cssClass: s
   '4:3': { w: 1200, h: 900, cssClass: 'aspect-[4/3]' },
   '1:1': { w: 1000, h: 1000, cssClass: 'aspect-square' },
   '3:4': { w: 900, h: 1200, cssClass: 'aspect-[3/4]' },
+};
+
+const ASPECT_CONTAINER_FIT: Record<BoardAspect, string> = {
+  '1:1': 'w-[min(100cqw,100cqh)] h-[min(100cqw,100cqh)]',
+  '4:3': 'w-[min(100cqw,calc(100cqh*4/3))] h-[min(100cqh,calc(100cqw*3/4))]',
+  '3:4': 'w-[min(100cqw,calc(100cqh*3/4))] h-[min(100cqh,calc(100cqw*4/3))]',
 };
 
 const PIECE_PRESETS: { label: string; cols: number; rows: number }[] = [
@@ -217,6 +225,7 @@ export function JigsawGuessGame({
   const [newAnswerInput, setNewAnswerInput] = useState('');
   const [editorImageFallback, setEditorImageFallback] = useState(false);
   const [pickingDrive, setPickingDrive] = useState(false);
+  const [uploadingDrive, setUploadingDrive] = useState(false);
   const [connectingDrive, setConnectingDrive] = useState(false);
   const [savingLevel, setSavingLevel] = useState(false);
   const [editorMessage, setEditorMessage] = useState<{ type: 'error' | 'ok'; text: string } | null>(
@@ -748,6 +757,54 @@ export function JigsawGuessGame({
     }
   };
 
+  const handleUploadAlbumFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    const token = getDriveAccessToken();
+    if (!user || !token) {
+      setEditorMessage({
+        type: 'error',
+        text: 'Connect Google Drive first to upload pictures.',
+      });
+      return;
+    }
+
+    setUploadingDrive(true);
+    setEditorMessage(null);
+    try {
+      const uploaded = await uploadPictureToDrive(
+        token,
+        file,
+        draft.title || `Level ${draft.levelNumber}`
+      );
+      setDraft((prev) => ({
+        ...prev,
+        driveFileId: uploaded.driveFileId,
+        imageUrl: uploaded.imageUrl,
+        scale: 1,
+        offsetX: 0,
+        offsetY: 0,
+      }));
+      setEditorImageFallback(false);
+      setEditorMessage({
+        type: 'ok',
+        text: 'Picture uploaded to Google Drive folder "TitleGames".',
+      });
+    } catch (err) {
+      setEditorMessage({
+        type: 'error',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'Failed to upload picture to Google Drive.',
+      });
+    } finally {
+      setUploadingDrive(false);
+    }
+  };
+
   const handleOpenEditorMode = async () => {
     persistCurrentPlayBeforeLeaving();
     setMode('editor');
@@ -892,10 +949,16 @@ export function JigsawGuessGame({
     ? progressByLevelId[selectedPlayerLevel.id]
     : undefined;
 
+  const isMobilePlayingLevel = mode === 'player' && Boolean(selectedPlayerLevel);
+
   return (
-    <section className="flex-1 min-h-0 flex flex-col gap-3">
-      {/* Compact Header with Mode Toggle */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 shrink-0">
+    <section className="flex-1 min-h-0 flex flex-col gap-2 sm:gap-3">
+      {/* Compact Header with Mode Toggle (hidden on mobile during active puzzle to maximize picture size) */}
+      <div
+        className={`${
+          isMobilePlayingLevel ? 'hidden lg:flex' : 'flex'
+        } flex-wrap items-center justify-between gap-2.5 shrink-0`}
+      >
         <div className="flex items-center gap-2.5">
           {onBack && (
             <button
@@ -1105,35 +1168,44 @@ export function JigsawGuessGame({
             </div>
           ) : (
             /* Active Player Level Stage */
-            <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-              <div className="lg:col-span-8 bg-white border border-slate-200 rounded-2xl p-3 sm:p-4 flex flex-col justify-between gap-3 min-h-0">
-                <div className="flex flex-wrap items-center justify-between gap-2 shrink-0">
-                  <div className="flex items-center gap-2">
+            <div className="flex-1 min-h-0 flex flex-col lg:grid lg:grid-cols-12 gap-2 lg:gap-4 items-stretch">
+              <div className="flex-1 min-h-0 lg:col-span-8 lg:bg-white lg:border lg:border-slate-200 lg:rounded-2xl lg:p-4 flex flex-col justify-between gap-1.5 sm:gap-3">
+                {/* Compact Level Bar */}
+                <div className="flex items-center justify-between gap-2 shrink-0 px-0.5 lg:px-0">
+                  <div className="flex items-center gap-2 min-w-0">
                     <button
                       type="button"
                       onClick={handleReturnToLevels}
-                      className="min-h-[34px] px-2.5 inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer"
+                      className="min-h-[34px] px-2.5 inline-flex items-center gap-1 text-xs font-medium text-slate-700 bg-white lg:bg-slate-100 border border-slate-200 lg:border-0 hover:bg-slate-100 lg:hover:bg-slate-200 rounded-lg cursor-pointer shrink-0"
                     >
                       <ArrowLeft className="h-3.5 w-3.5" />
                       <span>Levels</span>
                     </button>
-                    <span className="font-display text-sm font-semibold text-slate-900">
-                      Level {selectedPlayerLevel.levelNumber}: {selectedPlayerLevel.title}
+                    <span className="font-display text-xs sm:text-sm font-semibold text-slate-900 truncate">
+                      L{selectedPlayerLevel.levelNumber}: {selectedPlayerLevel.title}
                     </span>
                   </div>
-                  <span className="text-xs font-medium text-slate-600 tabular-nums">
-                    Revealed {revealedHistory.length} / {playerTotalPieces}
-                  </span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={handleUndo}
+                      disabled={revealedHistory.length === 0}
+                      className="lg:hidden min-h-[32px] min-w-[32px] inline-flex items-center justify-center text-slate-700 bg-white border border-slate-200 disabled:opacity-40 rounded-lg cursor-pointer"
+                      aria-label="Undo last opened piece"
+                    >
+                      <Undo2 className="h-3.5 w-3.5" />
+                    </button>
+                    <span className="text-xs font-mono font-semibold text-slate-700 bg-white lg:bg-transparent border border-slate-200 lg:border-0 px-2 py-1 lg:p-0 rounded-lg tabular-nums">
+                      {revealedHistory.length}/{playerTotalPieces}
+                    </span>
+                  </div>
                 </div>
 
-                <div className="flex-1 min-h-[240px] flex items-center justify-center overflow-hidden">
+                {/* Maximum-Size Jigsaw Canvas (container-sized to fill full page on iPhone) */}
+                <div className="flex-1 min-h-0 w-full flex items-center justify-center overflow-hidden [container-type:size]">
                   <div
                     style={{ touchAction: 'manipulation' }}
-                    className={`relative max-h-full ${
-                      selectedPlayerLevel.aspect === '3:4' || selectedPlayerLevel.aspect === '1:1'
-                        ? 'h-full max-h-[52dvh] lg:max-h-[60dvh] w-auto'
-                        : 'w-full max-w-2xl max-h-[52dvh] lg:max-h-[60dvh]'
-                    } ${playerDims.cssClass} bg-slate-950 rounded-xl overflow-hidden border border-slate-800 select-none`}
+                    className={`relative ${ASPECT_CONTAINER_FIT[selectedPlayerLevel.aspect]} bg-slate-950 rounded-xl overflow-hidden border border-slate-800 select-none shadow-sm`}
                   >
                     <div
                       className="absolute inset-0 flex items-center justify-center pointer-events-none"
@@ -1208,7 +1280,8 @@ export function JigsawGuessGame({
                   </div>
                 </div>
 
-                <div className="pt-2 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 shrink-0">
+                {/* Desktop Tile Controls */}
+                <div className="hidden lg:flex pt-2 flex-wrap items-center justify-between gap-2 border-t border-slate-100 shrink-0">
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
@@ -1253,8 +1326,59 @@ export function JigsawGuessGame({
                 </div>
               </div>
 
-              {/* Player Right Panel */}
-              <aside className="lg:col-span-4 bg-white border border-slate-200 rounded-2xl p-4 flex flex-col justify-between gap-4 overflow-y-auto">
+              {/* Mobile Compact Answer Bar at Bottom Only */}
+              <form
+                onSubmit={handleCheckGuess}
+                className="lg:hidden shrink-0 bg-white border border-slate-200 rounded-xl p-2 space-y-1.5"
+              >
+                {(guessFeedback === 'correct' || activePlayerProgress?.passed) && (
+                  <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 bg-emerald-50 border border-emerald-200 rounded-lg text-xs font-semibold text-emerald-700">
+                    <span>
+                      Passed! ({activePlayerProgress?.piecesOpenedToSolve ?? revealedHistory.length}/{playerTotalPieces} pcs)
+                    </span>
+                    {nextPlayerLevel && (
+                      <button
+                        type="button"
+                        onClick={() => selectPlayerLevel(nextPlayerLevel)}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-600 text-white text-[11px] font-semibold cursor-pointer shrink-0"
+                      >
+                        <span>Next</span>
+                        <ArrowRight className="h-3 w-3" />
+                      </button>
+                    )}
+                  </div>
+                )}
+                {guessFeedback === 'wrong' && (
+                  <div className="px-2.5 py-1 bg-rose-50 border border-rose-200 rounded-lg text-xs font-medium text-rose-700">
+                    Incorrect place — keep guessing!
+                  </div>
+                )}
+                <div className="flex gap-1.5">
+                  <input
+                    id="player-guess-mobile"
+                    type="text"
+                    value={guessInput}
+                    onChange={(e) => {
+                      setGuessInput(e.target.value);
+                      if (guessFeedback !== 'idle') setGuessFeedback('idle');
+                    }}
+                    placeholder="Type the place name..."
+                    aria-label="Place answer"
+                    className="flex-1 min-w-0 min-h-[42px] px-3 py-1.5 text-base bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-600"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!guessInput.trim()}
+                    className="min-h-[42px] px-4 inline-flex items-center gap-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 rounded-lg cursor-pointer shrink-0"
+                  >
+                    <Send className="h-3.5 w-3.5" />
+                    <span>Answer</span>
+                  </button>
+                </div>
+              </form>
+
+              {/* Desktop Right Panel */}
+              <aside className="hidden lg:flex lg:col-span-4 bg-white border border-slate-200 rounded-2xl p-4 flex-col justify-between gap-4 overflow-y-auto">
                 <div className="space-y-4">
                   <div className="flex items-center justify-between gap-2">
                     <h2 className="font-display text-base font-semibold text-slate-900">
@@ -1401,7 +1525,7 @@ export function JigsawGuessGame({
           )}
 
           {/* Split Editor Stage + Level Settings */}
-          <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+          <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch overflow-y-auto lg:overflow-hidden">
             {/* Left Interactive Picture Stage */}
             <div className="lg:col-span-8 bg-white border border-slate-200 rounded-2xl p-3 sm:p-4 flex flex-col justify-between gap-3 min-h-0">
               <div className="flex flex-wrap items-center justify-between gap-2 shrink-0">
@@ -1412,21 +1536,39 @@ export function JigsawGuessGame({
                   </span>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={handleSelectFromDrive}
-                  disabled={pickingDrive}
-                  className="min-h-[36px] px-3 inline-flex items-center gap-1.5 text-xs font-medium text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 rounded-lg cursor-pointer"
-                >
-                  <FolderOpen className="h-4 w-4" />
-                  <span>
-                    {pickingDrive
-                      ? 'Opening Google Drive...'
-                      : draft.imageUrl
-                        ? 'Change Picture from Drive'
-                        : 'Select from Google Drive'}
-                  </span>
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  {hasDriveToken && user && (
+                    <label
+                      className={`min-h-[36px] px-3 inline-flex items-center gap-1.5 text-xs font-medium text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg cursor-pointer ${
+                        uploadingDrive || pickingDrive ? 'opacity-50 pointer-events-none' : ''
+                      }`}
+                    >
+                      <CloudUpload className="h-4 w-4" />
+                      <span>{uploadingDrive ? 'Uploading...' : 'Upload Photo'}</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        disabled={uploadingDrive || pickingDrive}
+                        onChange={handleUploadAlbumFile}
+                        className="sr-only"
+                      />
+                    </label>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={handleSelectFromDrive}
+                    disabled={pickingDrive || uploadingDrive}
+                    className="min-h-[36px] px-3 inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 disabled:opacity-50 rounded-lg cursor-pointer"
+                  >
+                    <FolderOpen className="h-4 w-4" />
+                    <span>
+                      {pickingDrive
+                        ? 'Opening Drive...'
+                        : 'Select from Drive'}
+                    </span>
+                  </button>
+                </div>
               </div>
 
               <div className="flex-1 min-h-[220px] flex items-center justify-center overflow-hidden">
@@ -1441,29 +1583,49 @@ export function JigsawGuessGame({
                 >
                   {!draft.imageUrl ? (
                     hasDriveToken && user ? (
-                      <button
-                        type="button"
-                        onClick={handleSelectFromDrive}
-                        disabled={pickingDrive}
-                        className="absolute inset-0 w-full h-full flex flex-col items-center justify-center p-6 text-center cursor-pointer hover:bg-slate-900/60 transition-colors"
-                      >
-                        <div className="w-14 h-14 rounded-2xl bg-slate-900 border border-slate-700 flex items-center justify-center text-indigo-400 mb-3">
-                          <FolderOpen className="h-7 w-7" />
+                      <div className="absolute inset-0 w-full h-full flex flex-col items-center justify-center p-6 text-center gap-3">
+                        <div className="w-14 h-14 rounded-2xl bg-slate-900 border border-slate-700 flex items-center justify-center text-indigo-400">
+                          <CloudUpload className="h-7 w-7" />
                         </div>
                         <p className="font-display text-base font-semibold text-white">
-                          {pickingDrive ? 'Opening Google Drive...' : 'Select Picture from Google Drive'}
+                          {uploadingDrive
+                            ? 'Uploading to "TitleGames"...'
+                            : 'Upload Photo or Pick from Drive'}
                         </p>
-                        <span className="mt-3 px-4 py-2 text-xs font-medium text-white bg-indigo-600 rounded-lg">
-                          {pickingDrive ? 'Please wait...' : 'Browse Google Drive'}
-                        </span>
-                      </button>
+                        <div className="flex flex-wrap items-center justify-center gap-2 mt-1">
+                          <label
+                            className={`min-h-[38px] px-4 py-2 inline-flex items-center gap-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg cursor-pointer ${
+                              uploadingDrive || pickingDrive ? 'opacity-50 pointer-events-none' : ''
+                            }`}
+                          >
+                            <CloudUpload className="h-4 w-4" />
+                            <span>{uploadingDrive ? 'Uploading...' : 'Upload from Album'}</span>
+                            <input
+                              type="file"
+                              accept="image/*"
+                              disabled={uploadingDrive || pickingDrive}
+                              onChange={handleUploadAlbumFile}
+                              className="sr-only"
+                            />
+                          </label>
+                          <button
+                            type="button"
+                            onClick={handleSelectFromDrive}
+                            disabled={pickingDrive || uploadingDrive}
+                            className="min-h-[38px] px-4 py-2 inline-flex items-center gap-1.5 text-xs font-semibold text-slate-100 bg-slate-800 hover:bg-slate-700 border border-slate-600 disabled:opacity-50 rounded-lg cursor-pointer"
+                          >
+                            <FolderOpen className="h-4 w-4" />
+                            <span>{pickingDrive ? 'Opening...' : 'Select from Drive'}</span>
+                          </button>
+                        </div>
+                      </div>
                     ) : (
                       <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center gap-3">
                         <div className="w-14 h-14 rounded-2xl bg-slate-900 border border-slate-700 flex items-center justify-center text-indigo-400">
                           <FolderOpen className="h-7 w-7" />
                         </div>
                         <p className="font-display text-base font-semibold text-white">
-                          Connect Google Drive to Select a Picture
+                          Connect Google Drive to Upload or Select
                         </p>
                         <GoogleSignInButton
                           compact
@@ -1873,7 +2035,7 @@ export function JigsawGuessGame({
                 <button
                   type="button"
                   onClick={handleSaveLevel}
-                  disabled={savingLevel || pickingDrive || !draft.imageUrl}
+                  disabled={savingLevel || pickingDrive || uploadingDrive || !draft.imageUrl}
                   className="flex-1 min-h-[42px] px-4 inline-flex items-center justify-center gap-1.5 text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 rounded-xl cursor-pointer"
                 >
                   <Save className="h-4 w-4" />

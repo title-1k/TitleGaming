@@ -167,11 +167,17 @@ export default function App() {
 
   const userInitial = (user?.displayName || user?.email || 'G').charAt(0).toUpperCase();
 
+  const isJigsawView = activeView === 'jigsaw';
+
   return (
-    <div className="min-h-dvh lg:h-dvh bg-slate-50 text-slate-900 flex flex-col lg:overflow-hidden">
+    <div className="h-dvh bg-slate-50 text-slate-900 flex flex-col overflow-hidden">
       {/* Compact 3-Zone Top Bar with only 1 tab: My Games */}
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-xs border-b border-slate-200 shrink-0">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-8">
+        <div
+          className={`max-w-7xl mx-auto px-3 sm:px-6 ${
+            isJigsawView ? 'h-11 sm:h-14' : 'h-14'
+          } flex items-center justify-between gap-6`}
+        >
           <button
             type="button"
             onClick={() => setActiveView('collection')}
@@ -200,7 +206,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setAccountMenuOpen((o) => !o)}
-                  className="h-9 w-9 rounded-full overflow-hidden border border-slate-300 bg-white flex items-center justify-center hover:ring-2 hover:ring-indigo-500 transition-all cursor-pointer"
+                  className="h-8 w-8 sm:h-9 sm:w-9 rounded-full overflow-hidden border border-slate-300 bg-white flex items-center justify-center hover:ring-2 hover:ring-indigo-500 transition-all cursor-pointer"
                   aria-label="Google account menu"
                   title={user.displayName || user.email || 'Google Account'}
                 >
@@ -245,14 +251,20 @@ export default function App() {
         </div>
       </header>
 
-      <main className="flex-1 min-h-0 max-w-7xl w-full mx-auto px-4 sm:px-6 py-4 flex flex-col gap-4 lg:overflow-hidden">
+      <main
+        className={`flex-1 min-h-0 max-w-7xl w-full mx-auto flex flex-col overflow-hidden ${
+          isJigsawView
+            ? 'px-2 sm:px-6 py-1.5 sm:py-4 gap-2 sm:gap-4'
+            : 'px-4 sm:px-6 py-4 gap-4'
+        }`}
+      >
         {syncError && (
           <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-700 shrink-0">
             {syncError}
           </div>
         )}
 
-        {activeView === 'jigsaw' ? (
+        {isJigsawView ? (
           <JigsawGuessGame
             user={user}
             authReady={authReady}
