@@ -111,6 +111,13 @@ export default function App() {
     try {
       await signInWithGoogle(requestDrive);
     } catch (err) {
+      const code = (err as { code?: string })?.code || '';
+      if (
+        code === 'auth/popup-closed-by-user' ||
+        code === 'auth/cancelled-popup-request'
+      ) {
+        return;
+      }
       const msg = err instanceof Error ? err.message : 'Google sign-in failed.';
       if (msg.includes('api-key-not-valid')) {
         setSyncError(

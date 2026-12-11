@@ -217,6 +217,7 @@ export function JigsawGuessGame({
   const [newAnswerInput, setNewAnswerInput] = useState('');
   const [editorImageFallback, setEditorImageFallback] = useState(false);
   const [pickingDrive, setPickingDrive] = useState(false);
+  const [connectingDrive, setConnectingDrive] = useState(false);
   const [savingLevel, setSavingLevel] = useState(false);
   const [editorMessage, setEditorMessage] = useState<{ type: 'error' | 'ok'; text: string } | null>(
     null
@@ -733,12 +734,30 @@ export function JigsawGuessGame({
     } catch (err) {
       const message =
         err instanceof Error ? err.message : 'Could not open Google Drive Picker.';
-      if (message.toLowerCase().includes('session expired') || message.includes('401')) {
+      if (
+        message.toLowerCase().includes('session expired') ||
+        message.includes('401') ||
+        message.includes('403') ||
+        message.toLowerCase().includes('insufficient')
+      ) {
         clearDriveAccessToken();
       }
       setEditorMessage({ type: 'error', text: message });
     } finally {
       setPickingDrive(false);
+    }
+  };
+
+  const handleOpenEditorMode = async () => {
+    persistCurrentPlayBeforeLeaving();
+    setMode('editor');
+    if (!user || !getDriveAccessToken()) {
+      setConnectingDrive(true);
+      try {
+        await onRequireSignIn(true);
+      } finally {
+        setConnectingDrive(false);
+      }
     }
   };
 
@@ -912,10 +931,7 @@ export function JigsawGuessGame({
             </button>
             <button
               type="button"
-              onClick={() => {
-                persistCurrentPlayBeforeLeaving();
-                setMode('editor');
-              }}
+              onClick={handleOpenEditorMode}
               className={`min-h-[34px] px-3 inline-flex items-center gap-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
                 mode === 'editor'
                   ? 'bg-white text-slate-900 shadow-xs'
@@ -986,7 +1002,7 @@ export function JigsawGuessGame({
                   <p className="text-sm font-medium text-slate-700">No levels published yet.</p>
                   <button
                     type="button"
-                    onClick={() => setMode('editor')}
+                    onClick={handleOpenEditorMode}
                     className="min-h-[40px] px-4 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg cursor-pointer"
                   >
                     Open Editor Mode
@@ -1342,7 +1358,11 @@ export function JigsawGuessGame({
           {/* Google Drive & Share Status Bar */}
           <div className="bg-white border border-slate-200 rounded-xl px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 shrink-0">
             <div className="flex items-center gap-2">
-              {!user || !hasDriveToken ? (
+              {connectingDrive ? (
+                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-indigo-600">
+                  <span>Connecting Google Drive...</span>
+                </span>
+              ) : !user || !hasDriveToken ? (
                 <GoogleSignInButton
                   compact
                   label={user ? 'Connect Google Drive' : 'Sign in & Connect Google Drive'}

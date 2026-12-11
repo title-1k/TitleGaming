@@ -120,7 +120,20 @@ export async function signInWithGoogle(requestDriveAccess = false): Promise<{
   if (!auth) {
     throw new Error('Firebase config is missing. Add VITE_FIREBASE_* environment variables to enable Google Sign-In.');
   }
-  const provider = requestDriveAccess ? driveGoogleProvider : googleProvider;
+  let provider = googleProvider;
+  if (requestDriveAccess) {
+    const currentEmail = auth.currentUser?.email;
+    if (currentEmail) {
+      const hintProvider = new GoogleAuthProvider();
+      for (const scope of SCOPES) {
+        hintProvider.addScope(scope);
+      }
+      hintProvider.setCustomParameters({ login_hint: currentEmail });
+      provider = hintProvider;
+    } else {
+      provider = driveGoogleProvider;
+    }
+  }
   const result = await signInWithPopup(auth, provider);
   const credential = GoogleAuthProvider.credentialFromResult(result);
   if (requestDriveAccess && credential?.accessToken) {
