@@ -89,6 +89,12 @@ service cloud.firestore {
         data.createdAt is timestamp;
     }
 
+    function isValidAcceptedAnswers(answers) {
+      return answers is list &&
+        answers.size() <= 20 &&
+        (answers.size() == 0 || (answers[0] is string && answers[0].size() >= 1 && answers[0].size() <= 120));
+    }
+
     function isValidJigsawLevel(data) {
       return data.keys().hasAll([
           'ownerId', 'levelNumber', 'title', 'driveFileId', 'imageUrl',
@@ -99,8 +105,8 @@ service cloud.firestore {
         data.keys().hasOnly([
           'ownerId', 'levelNumber', 'title', 'driveFileId', 'imageUrl',
           'aspect', 'cols', 'rows', 'scale', 'offsetX', 'offsetY',
-          'secretAnswer', 'published', 'allowedEmail', 'playerAccessKey',
-          'createdAt', 'updatedAt'
+          'secretAnswer', 'acceptedAnswers', 'published', 'allowedEmail',
+          'playerAccessKey', 'createdAt', 'updatedAt'
         ]) &&
         data.ownerId is string &&
         data.ownerId == request.auth.uid &&
@@ -117,6 +123,7 @@ service cloud.firestore {
         data.offsetX is number && data.offsetX >= -120 && data.offsetX <= 120 &&
         data.offsetY is number && data.offsetY >= -120 && data.offsetY <= 120 &&
         data.secretAnswer is string && data.secretAnswer.size() <= 120 &&
+        (!('acceptedAnswers' in data) || isValidAcceptedAnswers(data.acceptedAnswers)) &&
         data.published is bool &&
         data.allowedEmail is string && data.allowedEmail.size() <= 120 &&
         data.allowedEmail == data.allowedEmail.lower() &&
@@ -214,10 +221,56 @@ service cloud.firestore {
         incoming().diff(existing()).affectedKeys().hasOnly([
           'levelNumber', 'title', 'driveFileId', 'imageUrl',
           'aspect', 'cols', 'rows', 'scale', 'offsetX', 'offsetY',
-          'secretAnswer', 'published', 'allowedEmail', 'playerAccessKey',
-          'updatedAt'
+          'secretAnswer', 'acceptedAnswers', 'published', 'allowedEmail',
+          'playerAccessKey', 'updatedAt'
         ]);
       allow delete: if isVerifiedUser() && isValidId(levelId) && existing().ownerId == request.auth.uid;
+    }
+
+    function isValidJigsawProgress(data, userId, levelId) {
+      return data.keys().hasAll([
+          'userId', 'levelId', 'passed', 'piecesOpenedToSolve',
+          'lastPiecesOpened', 'totalPieces', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId', 'levelId', 'passed', 'piecesOpenedToSolve',
+          'lastPiecesOpened', 'totalPieces', 'updatedAt'
+        ]) &&
+        data.userId is string &&
+        data.userId == userId &&
+        data.userId == request.auth.uid &&
+        isValidId(data.userId) &&
+        data.levelId is string &&
+        data.levelId == levelId &&
+        isValidId(data.levelId) &&
+        data.passed is bool &&
+        data.piecesOpenedToSolve is int && data.piecesOpenedToSolve >= 0 && data.piecesOpenedToSolve <= 100 &&
+        data.lastPiecesOpened is int && data.lastPiecesOpened >= 0 && data.lastPiecesOpened <= 100 &&
+        data.totalPieces is int && data.totalPieces >= 4 && data.totalPieces <= 100 &&
+        data.updatedAt is timestamp;
+    }
+
+    match /users/{userId}/jigsawProgress/{levelId} {
+      allow get: if isSignedIn() && isValidId(userId) && isValidId(levelId) && request.auth.uid == userId;
+      allow list: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow create: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isValidId(levelId) &&
+        request.auth.uid == userId &&
+        isValidJigsawProgress(incoming(), userId, levelId) &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isValidId(levelId) &&
+        request.auth.uid == userId &&
+        isValidJigsawProgress(incoming(), userId, levelId) &&
+        incoming().userId == existing().userId &&
+        incoming().levelId == existing().levelId &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'passed', 'piecesOpenedToSolve', 'lastPiecesOpened', 'totalPieces', 'updatedAt'
+        ]);
+      allow delete: if isVerifiedUser() && isValidId(userId) && isValidId(levelId) && request.auth.uid == userId;
     }
   }
 }

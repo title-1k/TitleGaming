@@ -14,6 +14,7 @@ export interface JigsawLevel {
   offsetX: number;
   offsetY: number;
   secretAnswer: string;
+  acceptedAnswers: string[];
   published: boolean;
   allowedEmail: string;
   playerAccessKey: string;
@@ -32,7 +33,17 @@ export interface JigsawLevelDraft {
   scale: number;
   offsetX: number;
   offsetY: number;
-  secretAnswer: string;
+  acceptedAnswers: string[];
   published: boolean;
   allowedEmail: string;
+}
+
+export interface JigsawLevelProgress {
+  userId: string;
+  levelId: string;
+  passed: boolean;
+  piecesOpenedToSolve: number;
+  lastPiecesOpened: number;
+  totalPieces: number;
+  updatedAt?: number;
 }

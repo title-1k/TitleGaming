@@ -5,13 +5,11 @@ import {
   ArrowRight,
   Check,
   CheckCircle2,
-  CloudUpload,
   Copy,
   Eye,
   EyeOff,
-  ImagePlus,
+  FolderOpen,
   Layers,
-  Lock,
   Minus,
   Pencil,
   Play,
@@ -22,36 +20,39 @@ import {
   Shuffle,
   Trash2,
   Undo2,
-  Unlock,
   Volume2,
   VolumeX,
+  X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
 import {
+  clearDriveAccessToken,
   getDriveAccessToken,
   subscribeDriveTokenStatus,
 } from '../lib/firebase';
 import {
-  deleteDrivePicture,
+  enableDrivePictureLinkViewing,
   getDriveFallbackImageUrl,
-  uploadPictureToDrive,
+  pickPictureFromGoogleDrive,
+  SelectedDrivePicture,
 } from '../services/driveService';
-import {
-  EditorAuthStatus,
-  fetchEditorStatus,
-  setupEditorPassword,
-  unlockEditorWithPassword,
-  verifyEditorSession,
-} from '../services/editorAuthService';
 import {
   createJigsawLevel,
   deleteJigsawLevel,
+  normalizeAnswers,
+  saveUserLevelProgress,
   subscribeOwnerLevels,
   subscribePlayableLevels,
+  subscribeUserLevelProgress,
   updateJigsawLevel,
 } from '../services/levelsService';
-import { BoardAspect, JigsawLevel, JigsawLevelDraft } from '../types/level';
+import {
+  BoardAspect,
+  JigsawLevel,
+  JigsawLevelDraft,
+  JigsawLevelProgress,
+} from '../types/level';
 import { ConfirmModal } from './ConfirmModal';
 import { GoogleSignInButton } from './GoogleSignInButton';
 
@@ -66,7 +67,8 @@ interface JigsawPiece {
   centerY: number;
 }
 
-const SOLVED_STORAGE_KEY = 'cartridge_jigsaw_solved_v1';
+const LEGACY_SOLVED_STORAGE_KEY = 'cartridge_jigsaw_solved_v1';
+const PROGRESS_STORAGE_PREFIX = 'cartridge_jigsaw_progress_v1_';
 
 const ASPECT_DIMENSIONS: Record<BoardAspect, { w: number; h: number; cssClass: string }> = {
   '4:3': { w: 1200, h: 900, cssClass: 'aspect-[4/3]' },
@@ -76,50 +78,17 @@ const ASPECT_DIMENSIONS: Record<BoardAspect, { w: number; h: number; cssClass: s
 
 const PIECE_PRESETS: { label: string; cols: number; rows: number }[] = [
   { label: '4', cols: 2, rows: 2 },
-  { label: '6', cols: 3, rows: 2 },
   { label: '9', cols: 3, rows: 3 },
-  { label: '12', cols: 4, rows: 3 },
   { label: '16', cols: 4, rows: 4 },
-  { label: '20', cols: 5, rows: 4 },
   { label: '25', cols: 5, rows: 5 },
   { label: '36', cols: 6, rows: 6 },
+  { label: '49', cols: 7, rows: 7 },
+  { label: '64', cols: 8, rows: 8 },
+  { label: '100', cols: 10, rows: 10 },
 ];
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
-}
-
-function buildEdgePath(
-  x1: number,
-  y1: number,
-  x2: number,
-  y2: number,
-  sign: number,
-  tabSize: number
-): string {
-  if (sign === 0) {
-    return `L ${x2.toFixed(2)} ${y2.toFixed(2)}`;
-  }
-
-  const dx = x2 - x1;
-  const dy = y2 - y1;
-  const len = Math.hypot(dx, dy);
-  if (len === 0) return '';
-
-  const ux = dx / len;
-  const uy = dy / len;
-  const nx = -uy * sign;
-  const ny = ux * sign;
-
-  const pt = (t: number, n: number) =>
-    `${(x1 + dx * t + nx * n).toFixed(2)} ${(y1 + dy * t + ny * n).toFixed(2)}`;
-
-  return [
-    `L ${pt(0.35, 0)}`,
-    `C ${pt(0.39, tabSize * 0.12)}, ${pt(0.28, tabSize * 0.85)}, ${pt(0.5, tabSize * 0.96)}`,
-    `C ${pt(0.72, tabSize * 0.85)}, ${pt(0.61, tabSize * 0.12)}, ${pt(0.65, 0)}`,
-    `L ${pt(1, 0)}`,
-  ].join(' ');
 }
 
 function generateJigsawPieces(
@@ -130,10 +99,6 @@ function generateJigsawPieces(
 ): JigsawPiece[] {
   const cw = width / cols;
   const ch = height / rows;
-  const tab = Math.min(cw, ch) * 0.21;
-
-  const hSign = (r: number, c: number) => ((r * 7 + c * 13) % 2 === 0 ? 1 : -1);
-  const vSign = (r: number, c: number) => ((r * 11 + c * 5) % 2 === 0 ? 1 : -1);
 
   const pieces: JigsawPiece[] = [];
   let index = 1;
@@ -145,19 +110,7 @@ function generateJigsawPieces(
       const x1 = x0 + cw;
       const y1 = y0 + ch;
 
-      const topSign = r === 0 ? 0 : hSign(r, c);
-      const rightSign = c === cols - 1 ? 0 : vSign(r, c + 1);
-      const bottomSign = r === rows - 1 ? 0 : -hSign(r + 1, c);
-      const leftSign = c === 0 ? 0 : -vSign(r, c);
-
-      const d = [
-        `M ${x0.toFixed(2)} ${y0.toFixed(2)}`,
-        buildEdgePath(x0, y0, x1, y0, topSign, tab),
-        buildEdgePath(x1, y0, x1, y1, rightSign, tab),
-        buildEdgePath(x1, y1, x0, y1, bottomSign, tab),
-        buildEdgePath(x0, y1, x0, y0, leftSign, tab),
-        'Z',
-      ].join(' ');
+      const d = `M ${x0.toFixed(2)} ${y0.toFixed(2)} L ${x1.toFixed(2)} ${y0.toFixed(2)} L ${x1.toFixed(2)} ${y1.toFixed(2)} L ${x0.toFixed(2)} ${y1.toFixed(2)} Z`;
 
       pieces.push({
         index,
@@ -180,16 +133,50 @@ function emptyDraft(nextLevelNumber = 1): JigsawLevelDraft {
     title: `Level ${nextLevelNumber}`,
     driveFileId: '',
     imageUrl: '',
-    aspect: '4:3',
-    cols: 4,
-    rows: 3,
+    aspect: '1:1',
+    cols: 7,
+    rows: 7,
     scale: 1,
     offsetX: 0,
     offsetY: 0,
-    secretAnswer: '',
+    acceptedAnswers: [],
     published: true,
     allowedEmail: '',
   };
+}
+
+function readLocalProgress(uid: string): Record<string, JigsawLevelProgress> {
+  try {
+    const raw = localStorage.getItem(`${PROGRESS_STORAGE_PREFIX}${uid}`);
+    const parsed = raw ? (JSON.parse(raw) as Record<string, JigsawLevelProgress>) : {};
+    const legacyRaw = localStorage.getItem(LEGACY_SOLVED_STORAGE_KEY);
+    if (legacyRaw) {
+      const legacyIds = JSON.parse(legacyRaw) as string[];
+      for (const id of legacyIds) {
+        if (!parsed[id]) {
+          parsed[id] = {
+            userId: uid,
+            levelId: id,
+            passed: true,
+            piecesOpenedToSolve: 0,
+            lastPiecesOpened: 0,
+            totalPieces: 49,
+          };
+        }
+      }
+    }
+    return parsed;
+  } catch {
+    return {};
+  }
+}
+
+function writeLocalProgress(uid: string, map: Record<string, JigsawLevelProgress>): void {
+  try {
+    localStorage.setItem(`${PROGRESS_STORAGE_PREFIX}${uid}`, JSON.stringify(map));
+  } catch {
+    // Ignore storage errors
+  }
 }
 
 interface JigsawGuessGameProps {
@@ -215,39 +202,30 @@ export function JigsawGuessGame({
   const [revealedHistory, setRevealedHistory] = useState<number[]>([]);
   const [guessInput, setGuessInput] = useState('');
   const [guessFeedback, setGuessFeedback] = useState<'idle' | 'correct' | 'wrong'>('idle');
-  const [showPlayerAnswer, setShowPlayerAnswer] = useState(false);
-  const [solvedLevelIds, setSolvedLevelIds] = useState<string[]>(() => {
-    try {
-      const raw = localStorage.getItem(SOLVED_STORAGE_KEY);
-      return raw ? (JSON.parse(raw) as string[]) : [];
-    } catch {
-      return [];
-    }
-  });
+  const [wonCurrentRun, setWonCurrentRun] = useState(false);
+  const [progressByLevelId, setProgressByLevelId] = useState<Record<string, JigsawLevelProgress>>(
+    {}
+  );
   const [playerImageFallback, setPlayerImageFallback] = useState(false);
+  const [cardImageFallbacks, setCardImageFallbacks] = useState<Record<string, boolean>>({});
 
-  // Editor Auth state (in-memory Bearer token only)
-  const [editorToken, setEditorToken] = useState<string | null>(null);
-  const [editorStatus, setEditorStatus] = useState<EditorAuthStatus | null>(null);
-  const [loadingEditorStatus, setLoadingEditorStatus] = useState(false);
-  const [passwordInput, setPasswordInput] = useState('');
-  const [confirmPasswordInput, setConfirmPasswordInput] = useState('');
-  const [passwordError, setPasswordError] = useState('');
-  const [passwordBusy, setPasswordBusy] = useState(false);
-
-  // Editor Workspace state
+  // Editor Workspace state (passwordless)
   const [hasDriveToken, setHasDriveToken] = useState<boolean>(() => Boolean(getDriveAccessToken()));
   const [ownerLevels, setOwnerLevels] = useState<JigsawLevel[]>([]);
   const [editingLevelId, setEditingLevelId] = useState<string | null>(null);
   const [draft, setDraft] = useState<JigsawLevelDraft>(() => emptyDraft(1));
+  const [newAnswerInput, setNewAnswerInput] = useState('');
   const [editorImageFallback, setEditorImageFallback] = useState(false);
-  const [uploadingDrive, setUploadingDrive] = useState(false);
+  const [pickingDrive, setPickingDrive] = useState(false);
   const [savingLevel, setSavingLevel] = useState(false);
-  const [editorMessage, setEditorMessage] = useState<{ type: 'error' | 'ok'; text: string } | null>(null);
+  const [editorMessage, setEditorMessage] = useState<{ type: 'error' | 'ok'; text: string } | null>(
+    null
+  );
   const [copiedLink, setCopiedLink] = useState(false);
 
-  // Confirmation modal state for Drive / Delete mutations
-  const [pendingReplaceFile, setPendingReplaceFile] = useState<File | null>(null);
+  // Confirmation modals (link sharing permission & level delete)
+  const [pendingSharePic, setPendingSharePic] = useState<SelectedDrivePicture | null>(null);
+  const [sharingBusy, setSharingBusy] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [deletingBusy, setDeletingBusy] = useState(false);
 
@@ -273,10 +251,13 @@ export function JigsawGuessGame({
     if (!user) {
       setOwnerLevels([]);
       setPlayableLevels([]);
+      setProgressByLevelId({});
       return;
     }
 
+    setProgressByLevelId(readLocalProgress(user.uid));
     setLoadingPlayable(true);
+
     const unsubPlayable = subscribePlayableLevels(
       user.email,
       (levels) => {
@@ -296,37 +277,24 @@ export function JigsawGuessGame({
       () => {}
     );
 
+    const unsubProgress = subscribeUserLevelProgress(
+      user.uid,
+      (remoteMap) => {
+        setProgressByLevelId((prev) => {
+          const merged = { ...prev, ...remoteMap };
+          writeLocalProgress(user.uid, merged);
+          return merged;
+        });
+      },
+      () => {}
+    );
+
     return () => {
       unsubPlayable();
       unsubOwner();
+      unsubProgress();
     };
   }, [user]);
-
-  // Verify editor session if switching to editor mode
-  useEffect(() => {
-    if (mode !== 'editor') return;
-    let cancelled = false;
-
-    const loadStatus = async () => {
-      setLoadingEditorStatus(true);
-      if (editorToken) {
-        const stillValid = await verifyEditorSession(editorToken);
-        if (!cancelled && !stillValid) {
-          setEditorToken(null);
-        }
-      }
-      const status = await fetchEditorStatus();
-      if (!cancelled) {
-        setEditorStatus(status);
-        setLoadingEditorStatus(false);
-      }
-    };
-
-    loadStatus();
-    return () => {
-      cancelled = true;
-    };
-  }, [mode, editorToken]);
 
   const playSound = useCallback(
     (freq: number, dur = 0.09) => {
@@ -359,7 +327,7 @@ export function JigsawGuessGame({
   // Attach iOS-safe non-passive touch, pinch, Safari gesture, mouse drag & wheel zoom handlers in Editor Mode
   useEffect(() => {
     const el = editorStageRef.current;
-    if (mode !== 'editor' || !editorToken || !el || !draft.imageUrl) return;
+    if (mode !== 'editor' || !el || !draft.imageUrl) return;
 
     let panStart: { x: number; y: number; ox: number; oy: number } | null = null;
     let pinchStart: {
@@ -514,7 +482,7 @@ export function JigsawGuessGame({
       window.removeEventListener('mouseup', onMouseUp);
       el.removeEventListener('wheel', onWheel);
     };
-  }, [mode, editorToken, draft.imageUrl]);
+  }, [mode, draft.imageUrl]);
 
   // Active Player Level & Jigsaw Pieces
   const selectedPlayerLevel = useMemo(
@@ -522,7 +490,7 @@ export function JigsawGuessGame({
     [playableLevels, selectedPlayerLevelId]
   );
 
-  const playerDims = ASPECT_DIMENSIONS[selectedPlayerLevel?.aspect || '4:3'];
+  const playerDims = ASPECT_DIMENSIONS[selectedPlayerLevel?.aspect || '1:1'];
   const playerTotalPieces = selectedPlayerLevel
     ? selectedPlayerLevel.cols * selectedPlayerLevel.rows
     : 0;
@@ -547,27 +515,58 @@ export function JigsawGuessGame({
     [editorDims.w, editorDims.h, draft.cols, draft.rows]
   );
 
+  const updateProgressRecord = useCallback(
+    (level: JigsawLevel, nextRecord: JigsawLevelProgress) => {
+      if (!user) return;
+      setProgressByLevelId((prev) => {
+        const nextMap = { ...prev, [level.id]: nextRecord };
+        writeLocalProgress(user.uid, nextMap);
+        return nextMap;
+      });
+      saveUserLevelProgress(user.uid, {
+        levelId: level.id,
+        passed: nextRecord.passed,
+        piecesOpenedToSolve: nextRecord.piecesOpenedToSolve,
+        lastPiecesOpened: nextRecord.lastPiecesOpened,
+        totalPieces: nextRecord.totalPieces,
+      }).catch(() => {});
+    },
+    [user]
+  );
+
+  const persistCurrentPlayBeforeLeaving = useCallback(() => {
+    if (!user || !selectedPlayerLevel || wonCurrentRun) return;
+    const opened = revealedHistory.length;
+    if (opened <= 0) return;
+
+    const existing = progressByLevelId[selectedPlayerLevel.id];
+    const totalPieces = selectedPlayerLevel.cols * selectedPlayerLevel.rows;
+    if (existing && existing.lastPiecesOpened === opened) return;
+
+    updateProgressRecord(selectedPlayerLevel, {
+      userId: user.uid,
+      levelId: selectedPlayerLevel.id,
+      passed: existing?.passed ?? false,
+      piecesOpenedToSolve: existing?.piecesOpenedToSolve ?? 0,
+      lastPiecesOpened: opened,
+      totalPieces,
+    });
+  }, [user, selectedPlayerLevel, wonCurrentRun, revealedHistory.length, progressByLevelId, updateProgressRecord]);
+
   const selectPlayerLevel = (level: JigsawLevel) => {
+    persistCurrentPlayBeforeLeaving();
     setSelectedPlayerLevelId(level.id);
     setRevealedHistory([]);
     setGuessInput('');
     setGuessFeedback('idle');
-    setShowPlayerAnswer(false);
+    setWonCurrentRun(false);
     setPlayerImageFallback(false);
     playSound(520, 0.1);
   };
 
-  const markLevelSolved = (levelId: string) => {
-    setSolvedLevelIds((prev) => {
-      if (prev.includes(levelId)) return prev;
-      const next = [...prev, levelId];
-      try {
-        localStorage.setItem(SOLVED_STORAGE_KEY, JSON.stringify(next));
-      } catch {
-        // Ignore storage errors
-      }
-      return next;
-    });
+  const handleReturnToLevels = () => {
+    persistCurrentPlayBeforeLeaving();
+    setSelectedPlayerLevelId(null);
   };
 
   const handleOpenPiece = (pieceIndex: number) => {
@@ -595,21 +594,40 @@ export function JigsawGuessGame({
 
   const handleHideAll = () => {
     setRevealedHistory([]);
-    setShowPlayerAnswer(false);
     setGuessFeedback('idle');
+    setWonCurrentRun(false);
     playSound(360, 0.09);
   };
 
   const handleCheckGuess = (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedPlayerLevel || !guessInput.trim()) return;
-    const normalizedGuess = guessInput.trim().toLowerCase();
-    const normalizedAnswer = selectedPlayerLevel.secretAnswer.trim().toLowerCase();
-    if (normalizedAnswer && normalizedGuess === normalizedAnswer) {
+    const normalizedGuess = guessInput.trim().replace(/\s+/g, ' ').toLowerCase();
+    const validAnswers =
+      selectedPlayerLevel.acceptedAnswers.length > 0
+        ? selectedPlayerLevel.acceptedAnswers
+        : selectedPlayerLevel.secretAnswer.trim()
+          ? [selectedPlayerLevel.secretAnswer.trim()]
+          : [];
+    const matched = validAnswers.some(
+      (ans) => ans.trim().replace(/\s+/g, ' ').toLowerCase() === normalizedGuess
+    );
+    if (matched) {
+      const openedBeforeWin = revealedHistory.length;
       setGuessFeedback('correct');
-      setShowPlayerAnswer(true);
+      if (!wonCurrentRun && user) {
+        setWonCurrentRun(true);
+        const totalPieces = selectedPlayerLevel.cols * selectedPlayerLevel.rows;
+        updateProgressRecord(selectedPlayerLevel, {
+          userId: user.uid,
+          levelId: selectedPlayerLevel.id,
+          passed: true,
+          piecesOpenedToSolve: openedBeforeWin,
+          lastPiecesOpened: openedBeforeWin,
+          totalPieces,
+        });
+      }
       setRevealedHistory(playerPieces.map((p) => p.index));
-      markLevelSolved(selectedPlayerLevel.id);
       playSound(740, 0.18);
     } else {
       setGuessFeedback('wrong');
@@ -617,52 +635,7 @@ export function JigsawGuessGame({
     }
   };
 
-  // Editor password handlers
-  const handlePasswordSetup = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setPasswordError('');
-    if (passwordInput.length < 4) {
-      setPasswordError('Use at least 4 characters.');
-      return;
-    }
-    if (passwordInput !== confirmPasswordInput) {
-      setPasswordError('Passwords do not match.');
-      return;
-    }
-    setPasswordBusy(true);
-    try {
-      const token = await setupEditorPassword(passwordInput);
-      setEditorToken(token);
-      setPasswordInput('');
-      setConfirmPasswordInput('');
-      setEditorStatus({ configured: true, source: 'claimed' });
-    } catch (err) {
-      setPasswordError(err instanceof Error ? err.message : 'Failed to set password.');
-    } finally {
-      setPasswordBusy(false);
-    }
-  };
-
-  const handlePasswordUnlock = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setPasswordError('');
-    if (!passwordInput) {
-      setPasswordError('Enter your editor password.');
-      return;
-    }
-    setPasswordBusy(true);
-    try {
-      const token = await unlockEditorWithPassword(passwordInput);
-      setEditorToken(token);
-      setPasswordInput('');
-    } catch (err) {
-      setPasswordError(err instanceof Error ? err.message : 'Incorrect password.');
-    } finally {
-      setPasswordBusy(false);
-    }
-  };
-
-  // Editor level selection & upload
+  // Editor level selection & Google Drive Picker
   const loadLevelIntoEditor = (level: JigsawLevel) => {
     setEditingLevelId(level.id);
     setDraft({
@@ -676,10 +649,11 @@ export function JigsawGuessGame({
       scale: level.scale,
       offsetX: level.offsetX,
       offsetY: level.offsetY,
-      secretAnswer: level.secretAnswer,
+      acceptedAnswers: level.acceptedAnswers,
       published: level.published,
       allowedEmail: level.allowedEmail,
     });
+    setNewAnswerInput('');
     setEditorImageFallback(false);
     setEditorMessage(null);
   };
@@ -688,58 +662,116 @@ export function JigsawGuessGame({
     const maxNum = ownerLevels.reduce((max, l) => Math.max(max, l.levelNumber), 0);
     setEditingLevelId(null);
     setDraft(emptyDraft(maxNum + 1));
+    setNewAnswerInput('');
     setEditorImageFallback(false);
     setEditorMessage(null);
   };
 
-  const performDriveUpload = async (file: File, previousDriveFileId?: string) => {
-    const token = getDriveAccessToken();
-    if (!token) {
-      setEditorMessage({ type: 'error', text: 'Connect Google Drive first to upload pictures.' });
-      return;
-    }
-    setUploadingDrive(true);
+  const handleAddAcceptedAnswer = () => {
+    const trimmed = newAnswerInput.trim().replace(/\s+/g, ' ');
+    if (!trimmed) return;
+    setDraft((prev) => ({
+      ...prev,
+      acceptedAnswers: normalizeAnswers([...prev.acceptedAnswers, trimmed]),
+    }));
+    setNewAnswerInput('');
+  };
+
+  const handleRemoveAcceptedAnswer = (indexToRemove: number) => {
+    setDraft((prev) => ({
+      ...prev,
+      acceptedAnswers: prev.acceptedAnswers.filter((_, idx) => idx !== indexToRemove),
+    }));
+  };
+
+  const applyPickedPicture = (picked: SelectedDrivePicture) => {
+    setDraft((prev) => ({
+      ...prev,
+      driveFileId: picked.driveFileId,
+      imageUrl: picked.imageUrl,
+      scale: 1,
+      offsetX: 0,
+      offsetY: 0,
+    }));
+    setEditorImageFallback(false);
+    setEditorMessage({
+      type: 'ok',
+      text: `Selected "${picked.name}" from Google Drive.`,
+    });
+  };
+
+  const handleSelectFromDrive = async () => {
     setEditorMessage(null);
-    try {
-      const uploaded = await uploadPictureToDrive(
-        token,
-        file,
-        draft.title || `Level ${draft.levelNumber}`
-      );
-      if (previousDriveFileId && previousDriveFileId !== uploaded.driveFileId) {
-        await deleteDrivePicture(token, previousDriveFileId).catch(() => {});
+    let token = getDriveAccessToken();
+    if (!user || !token) {
+      try {
+        await onRequireSignIn(true);
+      } catch {
+        return;
       }
-      setDraft((prev) => ({
-        ...prev,
-        driveFileId: uploaded.driveFileId,
-        imageUrl: uploaded.imageUrl,
-        scale: 1,
-        offsetX: 0,
-        offsetY: 0,
-      }));
-      setEditorImageFallback(false);
-      setEditorMessage({ type: 'ok', text: 'Picture saved to Google Drive.' });
-    } catch (err) {
+      token = getDriveAccessToken();
+    }
+    if (!token) {
       setEditorMessage({
         type: 'error',
-        text: err instanceof Error ? err.message : 'Failed to upload picture to Google Drive.',
+        text: 'Connect Google Drive first to select a picture.',
       });
+      return;
+    }
+
+    setPickingDrive(true);
+    try {
+      const picked = await pickPictureFromGoogleDrive(token);
+      if (!picked) {
+        return;
+      }
+      if (picked.isPublicReadable) {
+        applyPickedPicture(picked);
+      } else {
+        setPendingSharePic(picked);
+      }
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Could not open Google Drive Picker.';
+      if (message.toLowerCase().includes('session expired') || message.includes('401')) {
+        clearDriveAccessToken();
+      }
+      setEditorMessage({ type: 'error', text: message });
     } finally {
-      setUploadingDrive(false);
+      setPickingDrive(false);
     }
   };
 
-  const handleFileInputChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-
-    if (draft.driveFileId) {
-      setPendingReplaceFile(file);
+  const handleConfirmShareDrivePicture = async () => {
+    const picked = pendingSharePic;
+    if (!picked) return;
+    const token = getDriveAccessToken();
+    if (!token) {
+      setPendingSharePic(null);
+      setEditorMessage({
+        type: 'error',
+        text: 'Google Drive session expired. Please reconnect Google Drive.',
+      });
       return;
     }
 
-    await performDriveUpload(file);
+    setSharingBusy(true);
+    try {
+      await enableDrivePictureLinkViewing(token, picked.driveFileId);
+      setPendingSharePic(null);
+      applyPickedPicture({ ...picked, isPublicReadable: true });
+    } catch (err) {
+      setPendingSharePic(null);
+      setEditorMessage({
+        type: 'error',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'Could not enable link viewing on this Google Drive file.',
+      });
+    } finally {
+      setSharingBusy(false);
+    }
   };
 
   const handleSaveLevel = async () => {
@@ -748,19 +780,34 @@ export function JigsawGuessGame({
       return;
     }
     if (!draft.imageUrl || !draft.driveFileId) {
-      setEditorMessage({ type: 'error', text: 'Upload a picture to Google Drive first.' });
+      setEditorMessage({ type: 'error', text: 'Select a picture from Google Drive first.' });
       return;
     }
+    const mergedAnswers = normalizeAnswers([
+      ...draft.acceptedAnswers,
+      ...(newAnswerInput.trim() ? [newAnswerInput] : []),
+    ]);
+    if (mergedAnswers.length === 0) {
+      setEditorMessage({ type: 'error', text: 'Add at least 1 correct place answer.' });
+      return;
+    }
+    const nextDraft: JigsawLevelDraft = {
+      ...draft,
+      acceptedAnswers: mergedAnswers,
+    };
+    setDraft(nextDraft);
+    setNewAnswerInput('');
+
     setSavingLevel(true);
     setEditorMessage(null);
     try {
       if (editingLevelId) {
-        await updateJigsawLevel(user.uid, editingLevelId, draft);
-        setEditorMessage({ type: 'ok', text: `Level ${draft.levelNumber} updated.` });
+        await updateJigsawLevel(user.uid, editingLevelId, nextDraft);
+        setEditorMessage({ type: 'ok', text: `Level ${nextDraft.levelNumber} updated.` });
       } else {
-        const newId = await createJigsawLevel(user.uid, draft);
+        const newId = await createJigsawLevel(user.uid, nextDraft);
         setEditingLevelId(newId);
-        setEditorMessage({ type: 'ok', text: `Level ${draft.levelNumber} created.` });
+        setEditorMessage({ type: 'ok', text: `Level ${nextDraft.levelNumber} created.` });
       }
     } catch (err) {
       setEditorMessage({
@@ -777,10 +824,6 @@ export function JigsawGuessGame({
     setDeletingBusy(true);
     setEditorMessage(null);
     try {
-      const token = getDriveAccessToken();
-      if (token && draft.driveFileId) {
-        await deleteDrivePicture(token, draft.driveFileId).catch(() => {});
-      }
       await deleteJigsawLevel(editingLevelId);
       setConfirmDeleteOpen(false);
       startNewLevel();
@@ -807,8 +850,16 @@ export function JigsawGuessGame({
   };
 
   const playerPieceFontSize = Math.max(
-    22,
-    Math.min(54, Math.round(Math.min(playerDims.w / (selectedPlayerLevel?.cols || 4), playerDims.h / (selectedPlayerLevel?.rows || 3)) * 0.28))
+    18,
+    Math.min(
+      54,
+      Math.round(
+        Math.min(
+          playerDims.w / (selectedPlayerLevel?.cols || 7),
+          playerDims.h / (selectedPlayerLevel?.rows || 7)
+        ) * 0.28
+      )
+    )
   );
 
   const nextPlayerLevel = useMemo(() => {
@@ -818,6 +869,10 @@ export function JigsawGuessGame({
     return playableLevels[idx + 1];
   }, [playableLevels, selectedPlayerLevel]);
 
+  const activePlayerProgress = selectedPlayerLevel
+    ? progressByLevelId[selectedPlayerLevel.id]
+    : undefined;
+
   return (
     <section className="flex-1 min-h-0 flex flex-col gap-3">
       {/* Compact Header with Mode Toggle */}
@@ -826,7 +881,10 @@ export function JigsawGuessGame({
           {onBack && (
             <button
               type="button"
-              onClick={onBack}
+              onClick={() => {
+                persistCurrentPlayBeforeLeaving();
+                onBack();
+              }}
               className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
               aria-label="Back to My Games"
             >
@@ -854,14 +912,17 @@ export function JigsawGuessGame({
             </button>
             <button
               type="button"
-              onClick={() => setMode('editor')}
+              onClick={() => {
+                persistCurrentPlayBeforeLeaving();
+                setMode('editor');
+              }}
               className={`min-h-[34px] px-3 inline-flex items-center gap-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
                 mode === 'editor'
                   ? 'bg-white text-slate-900 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              {editorToken ? <Unlock className="h-3.5 w-3.5 text-emerald-600" /> : <Lock className="h-3.5 w-3.5" />}
+              <Pencil className="h-3.5 w-3.5" />
               <span>Editor Mode</span>
             </button>
           </div>
@@ -900,7 +961,7 @@ export function JigsawGuessGame({
               <GoogleSignInButton onClick={() => onRequireSignIn(false)} />
             </div>
           ) : !selectedPlayerLevel ? (
-            /* Player Level Selection UI */
+            /* Player Level Selection Main Page */
             <div className="flex-1 min-h-0 bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 flex flex-col gap-4 overflow-hidden">
               <div className="flex items-center justify-between gap-3 shrink-0">
                 <div className="flex items-center gap-2">
@@ -917,7 +978,7 @@ export function JigsawGuessGame({
               {loadingPlayable ? (
                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
                   {[1, 2, 3].map((n) => (
-                    <div key={n} className="h-40 rounded-xl bg-slate-100 animate-pulse" />
+                    <div key={n} className="h-44 rounded-xl bg-slate-100 animate-pulse" />
                   ))}
                 </div>
               ) : playableLevels.length === 0 ? (
@@ -935,8 +996,15 @@ export function JigsawGuessGame({
                 <div className="flex-1 min-h-0 overflow-y-auto pr-1">
                   <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4 pb-2">
                     {playableLevels.map((level) => {
-                      const solved = solvedLevelIds.includes(level.id);
+                      const progress = progressByLevelId[level.id];
+                      const passed = Boolean(progress?.passed);
                       const count = level.cols * level.rows;
+                      const openedCount = passed
+                        ? progress?.piecesOpenedToSolve ?? 0
+                        : progress?.lastPiecesOpened ?? 0;
+                      const hasPlayed = passed || openedCount > 0;
+                      const useFallback = Boolean(cardImageFallbacks[level.id]);
+
                       return (
                         <button
                           key={level.id}
@@ -944,27 +1012,72 @@ export function JigsawGuessGame({
                           onClick={() => selectPlayerLevel(level)}
                           className="group text-left bg-slate-50 hover:bg-white border border-slate-200 hover:border-indigo-400 rounded-xl overflow-hidden flex flex-col transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-indigo-600"
                         >
-                          <div className="relative aspect-[16/10] w-full bg-slate-900 flex flex-col items-center justify-center p-3">
-                            <span className="font-mono text-2xl font-bold text-white tabular-nums">
-                              #{level.levelNumber}
-                            </span>
-                            <span className="mt-1 text-[11px] font-mono text-slate-300 tabular-nums">
-                              {count} pieces ({level.cols}×{level.rows})
-                            </span>
-                            {solved && (
-                              <span className="absolute top-2 right-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500 text-white">
-                                <Check className="h-3 w-3" />
-                                Solved
-                              </span>
+                          <div className="relative aspect-square w-full bg-slate-900 overflow-hidden flex flex-col items-center justify-center">
+                            {passed ? (
+                              <>
+                                <div
+                                  className="absolute inset-0 flex items-center justify-center pointer-events-none"
+                                  style={{
+                                    transform: `translate3d(${level.offsetX}%, ${level.offsetY}%, 0) scale(${level.scale})`,
+                                    transformOrigin: 'center center',
+                                  }}
+                                >
+                                  <img
+                                    src={
+                                      useFallback && level.driveFileId
+                                        ? getDriveFallbackImageUrl(level.driveFileId)
+                                        : level.imageUrl
+                                    }
+                                    alt={level.title}
+                                    referrerPolicy="no-referrer"
+                                    onError={() =>
+                                      setCardImageFallbacks((prev) => ({
+                                        ...prev,
+                                        [level.id]: true,
+                                      }))
+                                    }
+                                    draggable={false}
+                                    className="max-w-full max-h-full w-full h-full object-contain select-none"
+                                  />
+                                </div>
+                                <span className="absolute top-2 left-2 px-2 py-0.5 rounded-md text-[11px] font-mono font-semibold bg-slate-950/75 text-white tabular-nums">
+                                  #{level.levelNumber}
+                                </span>
+                                <span className="absolute top-2 right-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500 text-white shadow-xs">
+                                  <Check className="h-3 w-3" />
+                                  Passed
+                                </span>
+                              </>
+                            ) : (
+                              <div className="flex flex-col items-center justify-center p-3 text-center">
+                                <span className="font-mono text-2xl font-bold text-white tabular-nums">
+                                  #{level.levelNumber}
+                                </span>
+                                <span className="mt-1 text-[11px] font-mono text-slate-300 tabular-nums">
+                                  {count} pieces ({level.cols}×{level.rows})
+                                </span>
+                              </div>
                             )}
                           </div>
+
                           <div className="p-3 flex items-center justify-between gap-2 w-full">
-                            <span className="text-sm font-semibold text-slate-900 truncate">
-                              {level.title}
-                            </span>
+                            <div className="min-w-0 flex-1">
+                              <div className="text-sm font-semibold text-slate-900 truncate">
+                                {level.title}
+                              </div>
+                              {hasPlayed ? (
+                                <div className="text-[11px] font-mono font-medium text-indigo-600 tabular-nums mt-0.5">
+                                  Opened {openedCount} / {count} pcs
+                                </div>
+                              ) : (
+                                <div className="text-[11px] font-mono text-slate-500 tabular-nums mt-0.5">
+                                  {count} pcs ({level.aspect})
+                                </div>
+                              )}
+                            </div>
                             <span className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 shrink-0">
                               <Play className="h-3.5 w-3.5" />
-                              Play
+                              {passed ? 'Replay' : 'Play'}
                             </span>
                           </div>
                         </button>
@@ -982,7 +1095,7 @@ export function JigsawGuessGame({
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => setSelectedPlayerLevelId(null)}
+                      onClick={handleReturnToLevels}
                       className="min-h-[34px] px-2.5 inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer"
                     >
                       <ArrowLeft className="h-3.5 w-3.5" />
@@ -1131,10 +1244,10 @@ export function JigsawGuessGame({
                     <h2 className="font-display text-base font-semibold text-slate-900">
                       Guess What&apos;s Behind
                     </h2>
-                    {solvedLevelIds.includes(selectedPlayerLevel.id) && (
+                    {activePlayerProgress?.passed && (
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-700">
                         <CheckCircle2 className="h-3.5 w-3.5" />
-                        Solved
+                        Passed
                       </span>
                     )}
                   </div>
@@ -1149,71 +1262,58 @@ export function JigsawGuessGame({
                     <div className="h-2 bg-slate-200 rounded-full overflow-hidden">
                       <div
                         className="h-full bg-indigo-600 transition-all duration-200"
-                        style={{ width: `${playerTotalPieces ? (revealedHistory.length / playerTotalPieces) * 100 : 0}%` }}
+                        style={{
+                          width: `${playerTotalPieces ? (revealedHistory.length / playerTotalPieces) * 100 : 0}%`,
+                        }}
                       />
                     </div>
                   </div>
 
-                  {selectedPlayerLevel.secretAnswer.trim() && (
-                    <form onSubmit={handleCheckGuess} className="space-y-2.5">
-                      <label htmlFor="player-guess" className="block text-xs font-medium text-slate-700">
-                        Your Guess
-                      </label>
-                      <div className="flex gap-2">
-                        <input
-                          id="player-guess"
-                          type="text"
-                          value={guessInput}
-                          onChange={(e) => {
-                            setGuessInput(e.target.value);
-                            if (guessFeedback !== 'idle') setGuessFeedback('idle');
-                          }}
-                          placeholder="Type your guess..."
-                          className="flex-1 min-w-0 min-h-[40px] px-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-600"
-                        />
-                        <button
-                          type="submit"
-                          className="min-h-[40px] px-3.5 inline-flex items-center gap-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg cursor-pointer shrink-0"
-                        >
-                          <Send className="h-3.5 w-3.5" />
-                          <span>Check</span>
-                        </button>
+                  <form onSubmit={handleCheckGuess} className="space-y-2.5">
+                    <label htmlFor="player-guess" className="block text-xs font-medium text-slate-700">
+                      Place Answer (required to pass)
+                    </label>
+                    <div className="flex gap-2">
+                      <input
+                        id="player-guess"
+                        type="text"
+                        value={guessInput}
+                        onChange={(e) => {
+                          setGuessInput(e.target.value);
+                          if (guessFeedback !== 'idle') setGuessFeedback('idle');
+                        }}
+                        placeholder="Type the place name..."
+                        className="flex-1 min-w-0 min-h-[40px] px-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-600"
+                      />
+                      <button
+                        type="submit"
+                        disabled={!guessInput.trim()}
+                        className="min-h-[40px] px-3.5 inline-flex items-center gap-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 rounded-lg cursor-pointer shrink-0"
+                      >
+                        <Send className="h-3.5 w-3.5" />
+                        <span>Check</span>
+                      </button>
+                    </div>
+
+                    {(guessFeedback === 'correct' || activePlayerProgress?.passed) && (
+                      <div className="p-2.5 bg-emerald-50 border border-emerald-200 rounded-lg text-xs font-semibold text-emerald-700">
+                        Level Passed! Answered with{' '}
+                        {activePlayerProgress?.piecesOpenedToSolve ?? revealedHistory.length} /{' '}
+                        {playerTotalPieces} pieces opened.
                       </div>
-
-                      {guessFeedback === 'correct' && (
-                        <div className="p-2.5 bg-emerald-50 border border-emerald-200 rounded-lg text-xs font-semibold text-emerald-700">
-                          Correct! Answer: {selectedPlayerLevel.secretAnswer}
-                        </div>
-                      )}
-                      {guessFeedback === 'wrong' && (
-                        <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-lg text-xs font-medium text-rose-700">
-                          Not quite — open another piece!
-                        </div>
-                      )}
-
-                      {!showPlayerAnswer ? (
-                        <button
-                          type="button"
-                          onClick={() => setShowPlayerAnswer(true)}
-                          className="text-xs font-medium text-slate-500 hover:text-slate-800 cursor-pointer"
-                        >
-                          Reveal Answer
-                        </button>
-                      ) : (
-                        guessFeedback !== 'correct' && (
-                          <div className="p-2.5 bg-slate-100 rounded-lg text-xs text-slate-800">
-                            Answer: <span className="font-semibold">{selectedPlayerLevel.secretAnswer}</span>
-                          </div>
-                        )
-                      )}
-                    </form>
-                  )}
+                    )}
+                    {guessFeedback === 'wrong' && (
+                      <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-lg text-xs font-medium text-rose-700">
+                        Incorrect place — keep guessing!
+                      </div>
+                    )}
+                  </form>
                 </div>
 
                 <div className="flex items-center gap-2 pt-2 border-t border-slate-100">
                   <button
                     type="button"
-                    onClick={() => setSelectedPlayerLevelId(null)}
+                    onClick={handleReturnToLevels}
                     className="flex-1 min-h-[42px] px-3 inline-flex items-center justify-center gap-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl cursor-pointer"
                   >
                     <Layers className="h-4 w-4" />
@@ -1236,673 +1336,551 @@ export function JigsawGuessGame({
         </div>
       )}
 
-      {/* ================= EDITOR MODE ================= */}
+      {/* ================= EDITOR MODE (NO PASSWORD) ================= */}
       {mode === 'editor' && (
-        <div className="flex-1 min-h-0 flex flex-col">
-          {!editorToken ? (
-            /* Password Gate */
-            <div className="flex-1 bg-white border border-slate-200 rounded-2xl flex items-center justify-center p-6">
-              {loadingEditorStatus ? (
-                <div className="h-36 w-full max-w-sm bg-slate-100 rounded-xl animate-pulse" />
-              ) : editorStatus?.source === 'unavailable' ? (
-                <div className="max-w-sm text-center space-y-3">
-                  <div className="w-11 h-11 mx-auto rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
-                    <Lock className="h-5 w-5" />
-                  </div>
-                  <h2 className="font-display text-lg font-bold text-slate-900">
-                    Editor Server Unavailable
-                  </h2>
-                  <p className="text-xs text-slate-600">
-                    Editor Mode password verification requires the Express backend server.
-                  </p>
-                </div>
-              ) : editorStatus?.source === 'unconfigured' ? (
-                <form onSubmit={handlePasswordSetup} className="w-full max-w-sm space-y-4">
-                  <div className="flex items-center gap-2.5">
-                    <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
-                      <Lock className="h-5 w-5" />
-                    </div>
-                    <div>
-                      <h2 className="font-display text-lg font-bold text-slate-900">
-                        Set Editor Password
-                      </h2>
-                      <p className="text-xs text-slate-500">
-                        Protect level creation before sharing.
-                      </p>
-                    </div>
-                  </div>
-
-                  {passwordError && (
-                    <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-lg text-xs text-rose-700">
-                      {passwordError}
-                    </div>
-                  )}
-
-                  <div className="space-y-3">
-                    <div>
-                      <label htmlFor="setup-pw" className="block text-xs font-medium text-slate-700 mb-1">
-                        New Password
-                      </label>
-                      <input
-                        id="setup-pw"
-                        type="password"
-                        required
-                        minLength={4}
-                        maxLength={128}
-                        value={passwordInput}
-                        onChange={(e) => setPasswordInput(e.target.value)}
-                        className="w-full min-h-[42px] px-3 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-600"
-                      />
-                    </div>
-                    <div>
-                      <label htmlFor="setup-pw-confirm" className="block text-xs font-medium text-slate-700 mb-1">
-                        Confirm Password
-                      </label>
-                      <input
-                        id="setup-pw-confirm"
-                        type="password"
-                        required
-                        minLength={4}
-                        maxLength={128}
-                        value={confirmPasswordInput}
-                        onChange={(e) => setConfirmPasswordInput(e.target.value)}
-                        className="w-full min-h-[42px] px-3 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-600"
-                      />
-                    </div>
-                  </div>
-
-                  <button
-                    type="submit"
-                    disabled={passwordBusy}
-                    className="w-full min-h-[42px] px-4 py-2 text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 rounded-xl cursor-pointer"
-                  >
-                    {passwordBusy ? 'Setting...' : 'Set Password & Open Editor'}
-                  </button>
-                </form>
+        <div className="flex-1 min-h-0 flex flex-col gap-3">
+          {/* Google Drive & Share Status Bar */}
+          <div className="bg-white border border-slate-200 rounded-xl px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 shrink-0">
+            <div className="flex items-center gap-2">
+              {!user || !hasDriveToken ? (
+                <GoogleSignInButton
+                  compact
+                  label={user ? 'Connect Google Drive' : 'Sign in & Connect Google Drive'}
+                  onClick={() => onRequireSignIn(true)}
+                />
               ) : (
-                <form onSubmit={handlePasswordUnlock} className="w-full max-w-sm space-y-4">
-                  <div className="flex items-center gap-2.5">
-                    <div className="w-10 h-10 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
-                      <Lock className="h-5 w-5" />
-                    </div>
-                    <div>
-                      <h2 className="font-display text-lg font-bold text-slate-900">
-                        Enter Editor Password
-                      </h2>
-                    </div>
-                  </div>
-
-                  {passwordError && (
-                    <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-lg text-xs text-rose-700">
-                      {passwordError}
-                    </div>
-                  )}
-
-                  <div>
-                    <label htmlFor="unlock-pw" className="block text-xs font-medium text-slate-700 mb-1">
-                      Password
-                    </label>
-                    <input
-                      id="unlock-pw"
-                      type="password"
-                      required
-                      maxLength={128}
-                      value={passwordInput}
-                      onChange={(e) => setPasswordInput(e.target.value)}
-                      placeholder="Enter editor password"
-                      className="w-full min-h-[42px] px-3 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-600"
-                    />
-                  </div>
-
-                  <button
-                    type="submit"
-                    disabled={passwordBusy}
-                    className="w-full min-h-[42px] px-4 py-2 text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 rounded-xl cursor-pointer"
-                  >
-                    {passwordBusy ? 'Checking...' : 'Unlock Editor Mode'}
-                  </button>
-                </form>
+                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700">
+                  <CheckCircle2 className="h-4 w-4" />
+                  <span>Google Drive Connected</span>
+                </span>
               )}
             </div>
-          ) : (
-            /* Unlocked Editor Workspace */
-            <div className="flex-1 min-h-0 flex flex-col gap-3">
-              {/* Google Drive & Share Status Bar */}
-              <div className="bg-white border border-slate-200 rounded-xl px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 shrink-0">
-                <div className="flex items-center gap-2">
-                  {!user || !hasDriveToken ? (
-                    <GoogleSignInButton
-                      compact
-                      label={user ? 'Connect Google Drive' : 'Sign in & Connect Google Drive'}
-                      onClick={() => onRequireSignIn(true)}
-                    />
-                  ) : (
-                    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700">
-                      <CheckCircle2 className="h-4 w-4" />
-                      <span>Google Drive Connected</span>
-                    </span>
-                  )}
-                </div>
 
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={handleCopyPlayerLink}
-                    className="min-h-[34px] px-3 inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer"
-                  >
-                    {copiedLink ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
-                    <span>{copiedLink ? 'Copied Link' : 'Copy Player Link'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEditorToken(null);
-                      setMode('player');
-                    }}
-                    className="min-h-[34px] px-3 inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 border border-slate-200 hover:bg-slate-50 rounded-lg cursor-pointer"
-                  >
-                    <Lock className="h-3.5 w-3.5" />
-                    <span>Lock Editor</span>
-                  </button>
-                </div>
-              </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleCopyPlayerLink}
+                className="min-h-[34px] px-3 inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer"
+              >
+                {copiedLink ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+                <span>{copiedLink ? 'Copied Link' : 'Copy Player Link'}</span>
+              </button>
+            </div>
+          </div>
 
-              {editorMessage && (
-                <div
-                  className={`px-3.5 py-2 rounded-xl text-xs font-medium shrink-0 border ${
-                    editorMessage.type === 'error'
-                      ? 'bg-rose-50 border-rose-200 text-rose-700'
-                      : 'bg-emerald-50 border-emerald-200 text-emerald-700'
-                  }`}
-                >
-                  {editorMessage.text}
-                </div>
-              )}
-
-              {/* Split Editor Stage + Level Settings */}
-              <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-                {/* Left Interactive Picture Stage */}
-                <div className="lg:col-span-8 bg-white border border-slate-200 rounded-2xl p-3 sm:p-4 flex flex-col justify-between gap-3 min-h-0">
-                  <div className="flex flex-wrap items-center justify-between gap-2 shrink-0">
-                    <div className="text-xs font-medium text-slate-600 tabular-nums flex items-center gap-2">
-                      <Pencil className="h-3.5 w-3.5 text-indigo-600" />
-                      <span>
-                        {editingLevelId ? `Editing Level ${draft.levelNumber}` : `New Level ${draft.levelNumber}`} · {editorTotalPieces} pcs · {Math.round(draft.scale * 100)}%
-                      </span>
-                    </div>
-
-                    {hasDriveToken && user ? (
-                      <label className="min-h-[36px] px-3 inline-flex items-center gap-1.5 text-xs font-medium text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg cursor-pointer">
-                        <CloudUpload className="h-4 w-4" />
-                        <span>
-                          {uploadingDrive
-                            ? 'Uploading to Drive...'
-                            : draft.imageUrl
-                              ? 'Change Picture'
-                              : 'Upload to Drive'}
-                        </span>
-                        <input
-                          type="file"
-                          accept="image/*"
-                          disabled={uploadingDrive}
-                          onChange={handleFileInputChange}
-                          className="sr-only"
-                        />
-                      </label>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => onRequireSignIn(true)}
-                        className="min-h-[36px] px-3 inline-flex items-center gap-1.5 text-xs font-medium text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg cursor-pointer"
-                      >
-                        <CloudUpload className="h-4 w-4" />
-                        <span>Connect Drive to Upload</span>
-                      </button>
-                    )}
-                  </div>
-
-                  <div className="flex-1 min-h-[220px] flex items-center justify-center overflow-hidden">
-                    <div
-                      ref={editorStageRef}
-                      style={{ touchAction: draft.imageUrl ? 'none' : 'manipulation' }}
-                      className={`relative max-h-full ${
-                        draft.aspect === '3:4' || draft.aspect === '1:1'
-                          ? 'h-full max-h-[48dvh] lg:max-h-[54dvh] w-auto'
-                          : 'w-full max-w-2xl max-h-[48dvh] lg:max-h-[54dvh]'
-                      } ${editorDims.cssClass} bg-slate-950 rounded-xl overflow-hidden border border-slate-800 select-none`}
-                    >
-                      {!draft.imageUrl ? (
-                        hasDriveToken && user ? (
-                          <label className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center cursor-pointer hover:bg-slate-900/60 transition-colors">
-                            <div className="w-14 h-14 rounded-2xl bg-slate-900 border border-slate-700 flex items-center justify-center text-indigo-400 mb-3">
-                              <ImagePlus className="h-7 w-7" />
-                            </div>
-                            <p className="font-display text-base font-semibold text-white">
-                              {uploadingDrive ? 'Uploading to Google Drive...' : 'Upload Level Picture'}
-                            </p>
-                            <span className="mt-3 px-4 py-2 text-xs font-medium text-white bg-indigo-600 rounded-lg">
-                              {uploadingDrive ? 'Please wait...' : 'Choose Picture'}
-                            </span>
-                            <input
-                              type="file"
-                              accept="image/*"
-                              disabled={uploadingDrive}
-                              onChange={handleFileInputChange}
-                              className="sr-only"
-                            />
-                          </label>
-                        ) : (
-                          <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center gap-3">
-                            <div className="w-14 h-14 rounded-2xl bg-slate-900 border border-slate-700 flex items-center justify-center text-indigo-400">
-                              <CloudUpload className="h-7 w-7" />
-                            </div>
-                            <p className="font-display text-base font-semibold text-white">
-                              Connect Google Drive to Upload
-                            </p>
-                            <GoogleSignInButton
-                              compact
-                              label="Connect Google Drive"
-                              onClick={() => onRequireSignIn(true)}
-                            />
-                          </div>
-                        )
-                      ) : (
-                        <>
-                          <div
-                            className="absolute inset-0 flex items-center justify-center pointer-events-none"
-                            style={{
-                              transform: `translate3d(${draft.offsetX}%, ${draft.offsetY}%, 0) scale(${draft.scale})`,
-                              transformOrigin: 'center center',
-                            }}
-                          >
-                            <img
-                              src={
-                                editorImageFallback && draft.driveFileId
-                                  ? getDriveFallbackImageUrl(draft.driveFileId)
-                                  : draft.imageUrl
-                              }
-                              alt="Level subject"
-                              referrerPolicy="no-referrer"
-                              onError={() => setEditorImageFallback(true)}
-                              draggable={false}
-                              className="max-w-full max-h-full w-full h-full object-contain pointer-events-none select-none"
-                            />
-                          </div>
-
-                          <svg
-                            viewBox={`0 0 ${editorDims.w} ${editorDims.h}`}
-                            className="absolute inset-0 w-full h-full pointer-events-none"
-                          >
-                            {editorPieces.map((piece) => (
-                              <path
-                                key={piece.index}
-                                d={piece.path}
-                                fill="rgba(15, 23, 42, 0.08)"
-                                stroke="rgba(255, 255, 255, 0.72)"
-                                strokeWidth={2.5}
-                              />
-                            ))}
-                          </svg>
-                        </>
-                      )}
-                    </div>
-                  </div>
-
-                  {draft.imageUrl && (
-                    <div className="pt-2 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 shrink-0">
-                      <span className="text-xs text-slate-500">Pinch to zoom · Drag to move</span>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setDraft((prev) => ({
-                              ...prev,
-                              scale: Number(clamp(prev.scale - 0.15, 0.3, 5).toFixed(2)),
-                            }))
-                          }
-                          className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center border border-slate-200 rounded-lg text-slate-700 hover:bg-slate-50 cursor-pointer"
-                          aria-label="Shrink picture"
-                        >
-                          <ZoomOut className="h-4 w-4" />
-                        </button>
-                        <input
-                          type="range"
-                          min={0.3}
-                          max={4}
-                          step={0.05}
-                          value={draft.scale}
-                          onChange={(e) =>
-                            setDraft((prev) => ({ ...prev, scale: Number(e.target.value) }))
-                          }
-                          aria-label="Picture zoom"
-                          className="w-24 sm:w-32 accent-indigo-600 cursor-pointer"
-                        />
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setDraft((prev) => ({
-                              ...prev,
-                              scale: Number(clamp(prev.scale + 0.15, 0.3, 5).toFixed(2)),
-                            }))
-                          }
-                          className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center border border-slate-200 rounded-lg text-slate-700 hover:bg-slate-50 cursor-pointer"
-                          aria-label="Expand picture"
-                        >
-                          <ZoomIn className="h-4 w-4" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setDraft((prev) => ({ ...prev, scale: 1, offsetX: 0, offsetY: 0 }))
-                          }
-                          className="min-h-[38px] px-2.5 inline-flex items-center gap-1 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer"
-                        >
-                          <RotateCcw className="h-3.5 w-3.5" />
-                          <span>Reset</span>
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                {/* Right Level Builder Panel */}
-                <aside className="lg:col-span-4 bg-white border border-slate-200 rounded-2xl p-4 flex flex-col justify-between gap-3 overflow-y-auto">
-                  <div className="space-y-3">
-                    {/* Level Switcher Strip */}
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-semibold text-slate-700">Levels</span>
-                        <button
-                          type="button"
-                          onClick={startNewLevel}
-                          className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 hover:text-indigo-700 cursor-pointer"
-                        >
-                          <Plus className="h-3.5 w-3.5" />
-                          <span>New Level</span>
-                        </button>
-                      </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {ownerLevels.map((lvl) => {
-                          const active = editingLevelId === lvl.id;
-                          return (
-                            <button
-                              key={lvl.id}
-                              type="button"
-                              onClick={() => loadLevelIntoEditor(lvl)}
-                              className={`min-h-[32px] px-2.5 inline-flex items-center gap-1.5 text-xs font-medium rounded-lg border cursor-pointer ${
-                                active
-                                  ? 'border-indigo-600 bg-indigo-50 text-indigo-700'
-                                  : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
-                              }`}
-                            >
-                              <span
-                                className={`h-1.5 w-1.5 rounded-full ${
-                                  lvl.published ? 'bg-emerald-500' : 'bg-amber-400'
-                                }`}
-                              />
-                              <span className="font-mono">L{lvl.levelNumber}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    {/* Level Number & Title */}
-                    <div className="grid grid-cols-3 gap-2">
-                      <div>
-                        <label htmlFor="lvl-num" className="block text-xs font-medium text-slate-700 mb-1">
-                          Level #
-                        </label>
-                        <input
-                          id="lvl-num"
-                          type="number"
-                          min={1}
-                          max={999}
-                          value={draft.levelNumber}
-                          onChange={(e) =>
-                            setDraft((prev) => ({
-                              ...prev,
-                              levelNumber: clamp(Number(e.target.value) || 1, 1, 999),
-                            }))
-                          }
-                          className="w-full min-h-[38px] px-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-600"
-                        />
-                      </div>
-                      <div className="col-span-2">
-                        <label htmlFor="lvl-title" className="block text-xs font-medium text-slate-700 mb-1">
-                          Title
-                        </label>
-                        <input
-                          id="lvl-title"
-                          type="text"
-                          maxLength={100}
-                          value={draft.title}
-                          onChange={(e) =>
-                            setDraft((prev) => ({ ...prev, title: e.target.value }))
-                          }
-                          className="w-full min-h-[38px] px-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-600"
-                        />
-                      </div>
-                    </div>
-
-                    {/* Frame Shape */}
-                    <div className="space-y-1">
-                      <span className="block text-xs font-medium text-slate-700">Frame Shape</span>
-                      <div className="grid grid-cols-3 gap-1.5">
-                        {(Object.keys(ASPECT_DIMENSIONS) as BoardAspect[]).map((key) => (
-                          <button
-                            key={key}
-                            type="button"
-                            onClick={() => setDraft((prev) => ({ ...prev, aspect: key }))}
-                            className={`min-h-[34px] text-xs font-medium rounded-lg border cursor-pointer ${
-                              draft.aspect === key
-                                ? 'border-indigo-600 bg-indigo-50 text-indigo-700'
-                                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                            }`}
-                          >
-                            {key}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    {/* Jigsaw Pieces */}
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-medium text-slate-700">Jigsaw Pieces</span>
-                        <span className="text-xs font-mono font-semibold text-indigo-600 tabular-nums">
-                          {editorTotalPieces} pcs
-                        </span>
-                      </div>
-                      <div className="grid grid-cols-4 gap-1.5">
-                        {PIECE_PRESETS.map((preset) => {
-                          const active = draft.cols === preset.cols && draft.rows === preset.rows;
-                          return (
-                            <button
-                              key={preset.label}
-                              type="button"
-                              onClick={() =>
-                                setDraft((prev) => ({
-                                  ...prev,
-                                  cols: preset.cols,
-                                  rows: preset.rows,
-                                }))
-                              }
-                              className={`min-h-[32px] text-xs font-medium rounded-lg border cursor-pointer tabular-nums ${
-                                active
-                                  ? 'border-indigo-600 bg-indigo-50 text-indigo-700'
-                                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                              }`}
-                            >
-                              {preset.label}
-                            </button>
-                          );
-                        })}
-                      </div>
-                      <div className="grid grid-cols-2 gap-2">
-                        <div className="p-2 bg-slate-50 border border-slate-200 rounded-lg flex items-center justify-between">
-                          <span className="text-xs text-slate-600">Cols</span>
-                          <div className="flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setDraft((prev) => ({ ...prev, cols: clamp(prev.cols - 1, 2, 10) }))
-                              }
-                              className="h-7 w-7 inline-flex items-center justify-center bg-white border border-slate-300 rounded cursor-pointer"
-                              aria-label="Decrease columns"
-                            >
-                              <Minus className="h-3 w-3" />
-                            </button>
-                            <span className="font-mono text-xs font-semibold w-5 text-center tabular-nums">
-                              {draft.cols}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setDraft((prev) => ({ ...prev, cols: clamp(prev.cols + 1, 2, 10) }))
-                              }
-                              className="h-7 w-7 inline-flex items-center justify-center bg-white border border-slate-300 rounded cursor-pointer"
-                              aria-label="Increase columns"
-                            >
-                              <Plus className="h-3 w-3" />
-                            </button>
-                          </div>
-                        </div>
-
-                        <div className="p-2 bg-slate-50 border border-slate-200 rounded-lg flex items-center justify-between">
-                          <span className="text-xs text-slate-600">Rows</span>
-                          <div className="flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setDraft((prev) => ({ ...prev, rows: clamp(prev.rows - 1, 2, 10) }))
-                              }
-                              className="h-7 w-7 inline-flex items-center justify-center bg-white border border-slate-300 rounded cursor-pointer"
-                              aria-label="Decrease rows"
-                            >
-                              <Minus className="h-3 w-3" />
-                            </button>
-                            <span className="font-mono text-xs font-semibold w-5 text-center tabular-nums">
-                              {draft.rows}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setDraft((prev) => ({ ...prev, rows: clamp(prev.rows + 1, 2, 10) }))
-                              }
-                              className="h-7 w-7 inline-flex items-center justify-center bg-white border border-slate-300 rounded cursor-pointer"
-                              aria-label="Increase rows"
-                            >
-                              <Plus className="h-3 w-3" />
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Secret Answer */}
-                    <div>
-                      <label htmlFor="lvl-answer" className="block text-xs font-medium text-slate-700 mb-1">
-                        Secret Answer (Optional)
-                      </label>
-                      <input
-                        id="lvl-answer"
-                        type="text"
-                        maxLength={120}
-                        value={draft.secretAnswer}
-                        onChange={(e) =>
-                          setDraft((prev) => ({ ...prev, secretAnswer: e.target.value }))
-                        }
-                        placeholder="e.g., Golden Gate Bridge"
-                        className="w-full min-h-[38px] px-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-600"
-                      />
-                    </div>
-
-                    {/* Optional Player Gmail */}
-                    <div>
-                      <label htmlFor="lvl-email" className="block text-xs font-medium text-slate-700 mb-1">
-                        Player Gmail (Optional)
-                      </label>
-                      <input
-                        id="lvl-email"
-                        type="email"
-                        maxLength={120}
-                        value={draft.allowedEmail}
-                        onChange={(e) =>
-                          setDraft((prev) => ({ ...prev, allowedEmail: e.target.value }))
-                        }
-                        placeholder="Leave blank for any signed-in Gmail"
-                        className="w-full min-h-[38px] px-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-600"
-                      />
-                    </div>
-
-                    {/* Published Toggle */}
-                    <label className="flex items-center justify-between gap-2 p-2.5 bg-slate-50 border border-slate-200 rounded-lg cursor-pointer">
-                      <span className="text-xs font-medium text-slate-700">Published in Player Mode</span>
-                      <input
-                        type="checkbox"
-                        checked={draft.published}
-                        onChange={(e) =>
-                          setDraft((prev) => ({ ...prev, published: e.target.checked }))
-                        }
-                        className="h-4 w-4 accent-indigo-600 cursor-pointer"
-                      />
-                    </label>
-                  </div>
-
-                  {/* Save & Delete Actions */}
-                  <div className="flex items-center gap-2 pt-2 border-t border-slate-100 shrink-0">
-                    {editingLevelId && (
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDeleteOpen(true)}
-                        disabled={savingLevel}
-                        className="min-h-[42px] px-3 inline-flex items-center justify-center gap-1.5 text-xs font-medium text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-xl cursor-pointer"
-                        aria-label="Delete level"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={handleSaveLevel}
-                      disabled={savingLevel || uploadingDrive || !draft.imageUrl}
-                      className="flex-1 min-h-[42px] px-4 inline-flex items-center justify-center gap-1.5 text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 rounded-xl cursor-pointer"
-                    >
-                      <Save className="h-4 w-4" />
-                      <span>{savingLevel ? 'Saving...' : editingLevelId ? 'Update Level' : 'Save Level'}</span>
-                    </button>
-                  </div>
-                </aside>
-              </div>
+          {editorMessage && (
+            <div
+              className={`px-3.5 py-2 rounded-xl text-xs font-medium shrink-0 border ${
+                editorMessage.type === 'error'
+                  ? 'bg-rose-50 border-rose-200 text-rose-700'
+                  : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+              }`}
+            >
+              {editorMessage.text}
             </div>
           )}
+
+          {/* Split Editor Stage + Level Settings */}
+          <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+            {/* Left Interactive Picture Stage */}
+            <div className="lg:col-span-8 bg-white border border-slate-200 rounded-2xl p-3 sm:p-4 flex flex-col justify-between gap-3 min-h-0">
+              <div className="flex flex-wrap items-center justify-between gap-2 shrink-0">
+                <div className="text-xs font-medium text-slate-600 tabular-nums flex items-center gap-2">
+                  <Pencil className="h-3.5 w-3.5 text-indigo-600" />
+                  <span>
+                    {editingLevelId ? `Editing Level ${draft.levelNumber}` : `New Level ${draft.levelNumber}`} · {editorTotalPieces} pcs ({draft.cols}×{draft.rows}) · {Math.round(draft.scale * 100)}%
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleSelectFromDrive}
+                  disabled={pickingDrive}
+                  className="min-h-[36px] px-3 inline-flex items-center gap-1.5 text-xs font-medium text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 rounded-lg cursor-pointer"
+                >
+                  <FolderOpen className="h-4 w-4" />
+                  <span>
+                    {pickingDrive
+                      ? 'Opening Google Drive...'
+                      : draft.imageUrl
+                        ? 'Change Picture from Drive'
+                        : 'Select from Google Drive'}
+                  </span>
+                </button>
+              </div>
+
+              <div className="flex-1 min-h-[220px] flex items-center justify-center overflow-hidden">
+                <div
+                  ref={editorStageRef}
+                  style={{ touchAction: draft.imageUrl ? 'none' : 'manipulation' }}
+                  className={`relative max-h-full ${
+                    draft.aspect === '3:4' || draft.aspect === '1:1'
+                      ? 'h-full max-h-[48dvh] lg:max-h-[54dvh] w-auto'
+                      : 'w-full max-w-2xl max-h-[48dvh] lg:max-h-[54dvh]'
+                  } ${editorDims.cssClass} bg-slate-950 rounded-xl overflow-hidden border border-slate-800 select-none`}
+                >
+                  {!draft.imageUrl ? (
+                    hasDriveToken && user ? (
+                      <button
+                        type="button"
+                        onClick={handleSelectFromDrive}
+                        disabled={pickingDrive}
+                        className="absolute inset-0 w-full h-full flex flex-col items-center justify-center p-6 text-center cursor-pointer hover:bg-slate-900/60 transition-colors"
+                      >
+                        <div className="w-14 h-14 rounded-2xl bg-slate-900 border border-slate-700 flex items-center justify-center text-indigo-400 mb-3">
+                          <FolderOpen className="h-7 w-7" />
+                        </div>
+                        <p className="font-display text-base font-semibold text-white">
+                          {pickingDrive ? 'Opening Google Drive...' : 'Select Picture from Google Drive'}
+                        </p>
+                        <span className="mt-3 px-4 py-2 text-xs font-medium text-white bg-indigo-600 rounded-lg">
+                          {pickingDrive ? 'Please wait...' : 'Browse Google Drive'}
+                        </span>
+                      </button>
+                    ) : (
+                      <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center gap-3">
+                        <div className="w-14 h-14 rounded-2xl bg-slate-900 border border-slate-700 flex items-center justify-center text-indigo-400">
+                          <FolderOpen className="h-7 w-7" />
+                        </div>
+                        <p className="font-display text-base font-semibold text-white">
+                          Connect Google Drive to Select a Picture
+                        </p>
+                        <GoogleSignInButton
+                          compact
+                          label="Connect Google Drive"
+                          onClick={() => onRequireSignIn(true)}
+                        />
+                      </div>
+                    )
+                  ) : (
+                    <>
+                      <div
+                        className="absolute inset-0 flex items-center justify-center pointer-events-none"
+                        style={{
+                          transform: `translate3d(${draft.offsetX}%, ${draft.offsetY}%, 0) scale(${draft.scale})`,
+                          transformOrigin: 'center center',
+                        }}
+                      >
+                        <img
+                          src={
+                            editorImageFallback && draft.driveFileId
+                              ? getDriveFallbackImageUrl(draft.driveFileId)
+                              : draft.imageUrl
+                          }
+                          alt="Level subject"
+                          referrerPolicy="no-referrer"
+                          onError={() => setEditorImageFallback(true)}
+                          draggable={false}
+                          className="max-w-full max-h-full w-full h-full object-contain pointer-events-none select-none"
+                        />
+                      </div>
+
+                      <svg
+                        viewBox={`0 0 ${editorDims.w} ${editorDims.h}`}
+                        className="absolute inset-0 w-full h-full pointer-events-none"
+                      >
+                        {editorPieces.map((piece) => (
+                          <path
+                            key={piece.index}
+                            d={piece.path}
+                            fill="rgba(15, 23, 42, 0.08)"
+                            stroke="rgba(255, 255, 255, 0.72)"
+                            strokeWidth={2.5}
+                          />
+                        ))}
+                      </svg>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              {draft.imageUrl && (
+                <div className="pt-2 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 shrink-0">
+                  <span className="text-xs text-slate-500">Pinch to zoom · Drag to move</span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDraft((prev) => ({
+                          ...prev,
+                          scale: Number(clamp(prev.scale - 0.15, 0.3, 5).toFixed(2)),
+                        }))
+                      }
+                      className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center border border-slate-200 rounded-lg text-slate-700 hover:bg-slate-50 cursor-pointer"
+                      aria-label="Shrink picture"
+                    >
+                      <ZoomOut className="h-4 w-4" />
+                    </button>
+                    <input
+                      type="range"
+                      min={0.3}
+                      max={4}
+                      step={0.05}
+                      value={draft.scale}
+                      onChange={(e) =>
+                        setDraft((prev) => ({ ...prev, scale: Number(e.target.value) }))
+                      }
+                      aria-label="Picture zoom"
+                      className="w-24 sm:w-32 accent-indigo-600 cursor-pointer"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDraft((prev) => ({
+                          ...prev,
+                          scale: Number(clamp(prev.scale + 0.15, 0.3, 5).toFixed(2)),
+                        }))
+                      }
+                      className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center border border-slate-200 rounded-lg text-slate-700 hover:bg-slate-50 cursor-pointer"
+                      aria-label="Expand picture"
+                    >
+                      <ZoomIn className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDraft((prev) => ({ ...prev, scale: 1, offsetX: 0, offsetY: 0 }))
+                      }
+                      className="min-h-[38px] px-2.5 inline-flex items-center gap-1 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      <span>Reset</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Right Level Builder Panel */}
+            <aside className="lg:col-span-4 bg-white border border-slate-200 rounded-2xl p-4 flex flex-col justify-between gap-3 overflow-y-auto">
+              <div className="space-y-3">
+                {/* Level Switcher Strip */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold text-slate-700">Levels</span>
+                    <button
+                      type="button"
+                      onClick={startNewLevel}
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 hover:text-indigo-700 cursor-pointer"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      <span>New Level</span>
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {ownerLevels.map((lvl) => {
+                      const active = editingLevelId === lvl.id;
+                      return (
+                        <button
+                          key={lvl.id}
+                          type="button"
+                          onClick={() => loadLevelIntoEditor(lvl)}
+                          className={`min-h-[32px] px-2.5 inline-flex items-center gap-1.5 text-xs font-medium rounded-lg border cursor-pointer ${
+                            active
+                              ? 'border-indigo-600 bg-indigo-50 text-indigo-700'
+                              : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                          }`}
+                        >
+                          <span
+                            className={`h-1.5 w-1.5 rounded-full ${
+                              lvl.published ? 'bg-emerald-500' : 'bg-amber-400'
+                            }`}
+                          />
+                          <span className="font-mono">L{lvl.levelNumber}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Level Number & Title */}
+                <div className="grid grid-cols-3 gap-2">
+                  <div>
+                    <label htmlFor="lvl-num" className="block text-xs font-medium text-slate-700 mb-1">
+                      Level #
+                    </label>
+                    <input
+                      id="lvl-num"
+                      type="number"
+                      min={1}
+                      max={999}
+                      value={draft.levelNumber}
+                      onChange={(e) =>
+                        setDraft((prev) => ({
+                          ...prev,
+                          levelNumber: clamp(Number(e.target.value) || 1, 1, 999),
+                        }))
+                      }
+                      className="w-full min-h-[38px] px-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-600"
+                    />
+                  </div>
+                  <div className="col-span-2">
+                    <label htmlFor="lvl-title" className="block text-xs font-medium text-slate-700 mb-1">
+                      Title
+                    </label>
+                    <input
+                      id="lvl-title"
+                      type="text"
+                      maxLength={100}
+                      value={draft.title}
+                      onChange={(e) =>
+                        setDraft((prev) => ({ ...prev, title: e.target.value }))
+                      }
+                      className="w-full min-h-[38px] px-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-600"
+                    />
+                  </div>
+                </div>
+
+                {/* Frame Shape */}
+                <div className="space-y-1">
+                  <span className="block text-xs font-medium text-slate-700">Frame Shape</span>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {(Object.keys(ASPECT_DIMENSIONS) as BoardAspect[]).map((key) => (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => setDraft((prev) => ({ ...prev, aspect: key }))}
+                        className={`min-h-[34px] text-xs font-medium rounded-lg border cursor-pointer ${
+                          draft.aspect === key
+                            ? 'border-indigo-600 bg-indigo-50 text-indigo-700'
+                            : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                        }`}
+                      >
+                        {key}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Jigsaw Pieces */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-medium text-slate-700">Jigsaw Pieces</span>
+                    <span className="text-xs font-mono font-semibold text-indigo-600 tabular-nums">
+                      {editorTotalPieces} pcs ({draft.cols}×{draft.rows})
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {PIECE_PRESETS.map((preset) => {
+                      const active = draft.cols === preset.cols && draft.rows === preset.rows;
+                      return (
+                        <button
+                          key={preset.label}
+                          type="button"
+                          onClick={() =>
+                            setDraft((prev) => ({
+                              ...prev,
+                              cols: preset.cols,
+                              rows: preset.rows,
+                            }))
+                          }
+                          className={`min-h-[32px] text-xs font-medium rounded-lg border cursor-pointer tabular-nums ${
+                            active
+                              ? 'border-indigo-600 bg-indigo-50 text-indigo-700'
+                              : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                          }`}
+                        >
+                          {preset.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="p-2 bg-slate-50 border border-slate-200 rounded-lg flex items-center justify-between">
+                      <span className="text-xs text-slate-600">Cols</span>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDraft((prev) => ({ ...prev, cols: clamp(prev.cols - 1, 2, 10) }))
+                          }
+                          className="h-7 w-7 inline-flex items-center justify-center bg-white border border-slate-300 rounded cursor-pointer"
+                          aria-label="Decrease columns"
+                        >
+                          <Minus className="h-3 w-3" />
+                        </button>
+                        <span className="font-mono text-xs font-semibold w-5 text-center tabular-nums">
+                          {draft.cols}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDraft((prev) => ({ ...prev, cols: clamp(prev.cols + 1, 2, 10) }))
+                          }
+                          className="h-7 w-7 inline-flex items-center justify-center bg-white border border-slate-300 rounded cursor-pointer"
+                          aria-label="Increase columns"
+                        >
+                          <Plus className="h-3 w-3" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="p-2 bg-slate-50 border border-slate-200 rounded-lg flex items-center justify-between">
+                      <span className="text-xs text-slate-600">Rows</span>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDraft((prev) => ({ ...prev, rows: clamp(prev.rows - 1, 2, 10) }))
+                          }
+                          className="h-7 w-7 inline-flex items-center justify-center bg-white border border-slate-300 rounded cursor-pointer"
+                          aria-label="Decrease rows"
+                        >
+                          <Minus className="h-3 w-3" />
+                        </button>
+                        <span className="font-mono text-xs font-semibold w-5 text-center tabular-nums">
+                          {draft.rows}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDraft((prev) => ({ ...prev, rows: clamp(prev.rows + 1, 2, 10) }))
+                          }
+                          className="h-7 w-7 inline-flex items-center justify-center bg-white border border-slate-300 rounded cursor-pointer"
+                          aria-label="Increase rows"
+                        >
+                          <Plus className="h-3 w-3" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Multiple Accepted Place Answers */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <label htmlFor="lvl-answer-add" className="text-xs font-medium text-slate-700">
+                      Correct Place Answers
+                    </label>
+                    <span className="text-[11px] font-mono text-slate-500 tabular-nums">
+                      {draft.acceptedAnswers.length}/20
+                    </span>
+                  </div>
+                  <div className="flex gap-1.5">
+                    <input
+                      id="lvl-answer-add"
+                      type="text"
+                      maxLength={120}
+                      value={newAnswerInput}
+                      onChange={(e) => setNewAnswerInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleAddAcceptedAnswer();
+                        }
+                      }}
+                      placeholder="Add accepted place name..."
+                      className="flex-1 min-w-0 min-h-[38px] px-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-600"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleAddAcceptedAnswer}
+                      disabled={!newAnswerInput.trim() || draft.acceptedAnswers.length >= 20}
+                      className="min-h-[38px] px-3 inline-flex items-center gap-1 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 rounded-lg cursor-pointer shrink-0"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      <span>Add</span>
+                    </button>
+                  </div>
+
+                  {draft.acceptedAnswers.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {draft.acceptedAnswers.map((ans, idx) => (
+                        <span
+                          key={`${ans}-${idx}`}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium bg-indigo-50 text-indigo-800 border border-indigo-200 rounded-lg max-w-full"
+                        >
+                          <span className="truncate">{ans}</span>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveAcceptedAnswer(idx)}
+                            className="text-indigo-500 hover:text-rose-600 cursor-pointer shrink-0"
+                            aria-label={`Remove answer ${ans}`}
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Optional Player Gmail */}
+                <div>
+                  <label htmlFor="lvl-email" className="block text-xs font-medium text-slate-700 mb-1">
+                    Player Gmail (Optional)
+                  </label>
+                  <input
+                    id="lvl-email"
+                    type="email"
+                    maxLength={120}
+                    value={draft.allowedEmail}
+                    onChange={(e) =>
+                      setDraft((prev) => ({ ...prev, allowedEmail: e.target.value }))
+                    }
+                    placeholder="Leave blank for any signed-in Gmail"
+                    className="w-full min-h-[38px] px-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-600"
+                  />
+                </div>
+
+                {/* Published Toggle */}
+                <label className="flex items-center justify-between gap-2 p-2.5 bg-slate-50 border border-slate-200 rounded-lg cursor-pointer">
+                  <span className="text-xs font-medium text-slate-700">Published in Player Mode</span>
+                  <input
+                    type="checkbox"
+                    checked={draft.published}
+                    onChange={(e) =>
+                      setDraft((prev) => ({ ...prev, published: e.target.checked }))
+                    }
+                    className="h-4 w-4 accent-indigo-600 cursor-pointer"
+                  />
+                </label>
+              </div>
+
+              {/* Save & Delete Actions */}
+              <div className="flex items-center gap-2 pt-2 border-t border-slate-100 shrink-0">
+                {editingLevelId && (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDeleteOpen(true)}
+                    disabled={savingLevel}
+                    className="min-h-[42px] px-3 inline-flex items-center justify-center gap-1.5 text-xs font-medium text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-xl cursor-pointer"
+                    aria-label="Delete level"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleSaveLevel}
+                  disabled={savingLevel || pickingDrive || !draft.imageUrl}
+                  className="flex-1 min-h-[42px] px-4 inline-flex items-center justify-center gap-1.5 text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 rounded-xl cursor-pointer"
+                >
+                  <Save className="h-4 w-4" />
+                  <span>{savingLevel ? 'Saving...' : editingLevelId ? 'Update Level' : 'Save Level'}</span>
+                </button>
+              </div>
+            </aside>
+          </div>
         </div>
       )}
 
-      {/* Confirmation Modal for Replacing Google Drive Picture */}
+      {/* Confirmation Modal for Enabling Link Viewing on Private Drive Picture */}
       <ConfirmModal
-        isOpen={Boolean(pendingReplaceFile)}
-        title="Replace Google Drive Picture?"
-        message={`This will upload "${pendingReplaceFile?.name || 'selected image'}" to your Google Drive and replace the current picture for Level ${draft.levelNumber}.`}
-        confirmLabel="Replace Picture"
-        busy={uploadingDrive}
-        onCancel={() => setPendingReplaceFile(null)}
-        onConfirm={async () => {
-          const file = pendingReplaceFile;
-          const prevId = draft.driveFileId;
-          setPendingReplaceFile(null);
-          if (file) {
-            await performDriveUpload(file, prevId);
-          }
-        }}
+        isOpen={Boolean(pendingSharePic)}
+        title="Allow Players to View Picture?"
+        message={`"${pendingSharePic?.name || 'This picture'}" is currently private in your Google Drive. Turn on "Anyone with the link can view" so players can see it in Player Mode?`}
+        confirmLabel="Allow Link Viewing"
+        busy={sharingBusy}
+        onCancel={() => setPendingSharePic(null)}
+        onConfirm={handleConfirmShareDrivePicture}
       />
 
-      {/* Confirmation Modal for Deleting Level & Drive File */}
+      {/* Confirmation Modal for Deleting Level (keeps Google Drive picture intact) */}
       <ConfirmModal
         isOpen={confirmDeleteOpen}
         title={`Delete Level ${draft.levelNumber}?`}
-        message="This will permanently delete this level and remove its uploaded picture from your Google Drive."
+        message="This will permanently delete this level from the game. Your picture in Google Drive will not be deleted."
         confirmLabel="Delete Level"
         destructive
         busy={deletingBusy}

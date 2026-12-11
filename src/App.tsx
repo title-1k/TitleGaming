@@ -111,7 +111,14 @@ export default function App() {
     try {
       await signInWithGoogle(requestDrive);
     } catch (err) {
-      setSyncError(err instanceof Error ? err.message : 'Google sign-in failed.');
+      const msg = err instanceof Error ? err.message : 'Google sign-in failed.';
+      if (msg.includes('api-key-not-valid')) {
+        setSyncError(
+          'Invalid Firebase API key. In GitHub Secrets, set VITE_FIREBASE_API_KEY to the exact apiKey from firebase-applet-config.json without quotes or extra characters, then re-run the workflow.'
+        );
+      } else {
+        setSyncError(msg);
+      }
     } finally {
       setAuthBusy(false);
     }

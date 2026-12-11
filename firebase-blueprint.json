@@ -248,7 +248,11 @@
         "secretAnswer": {
           "type": "string",
           "maxLength": 120,
-          "description": "Optional answer to guess."
+          "description": "Primary accepted place answer."
+        },
+        "acceptedAnswers": {
+          "type": "array",
+          "description": "Up to 20 accepted place answers for this level."
         },
         "published": {
           "type": "boolean",
@@ -295,6 +299,57 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "JigsawProgress": {
+      "title": "JigsawProgress",
+      "description": "Per-player progress for a jigsaw level including opened piece count and pass state.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the player."
+        },
+        "levelId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "ID of the played jigsaw level."
+        },
+        "passed": {
+          "type": "boolean",
+          "description": "Whether the player submitted a correct place answer."
+        },
+        "piecesOpenedToSolve": {
+          "type": "integer",
+          "description": "Number of jigsaw pieces opened when the player answered correctly (0 if not passed yet)."
+        },
+        "lastPiecesOpened": {
+          "type": "integer",
+          "description": "Number of pieces opened in the most recent play session."
+        },
+        "totalPieces": {
+          "type": "integer",
+          "description": "Total pieces in the level grid (4-100)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp."
+        }
+      },
+      "required": [
+        "userId",
+        "levelId",
+        "passed",
+        "piecesOpenedToSolve",
+        "lastPiecesOpened",
+        "totalPieces",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -309,6 +364,10 @@
     "/jigsawLevels/{levelId}": {
       "schema": { "$ref": "#/entities/JigsawLevel" },
       "description": "Creator-authored jigsaw levels shared with verified Gmail players."
+    },
+    "/users/{userId}/jigsawProgress/{levelId}": {
+      "schema": { "$ref": "#/entities/JigsawProgress" },
+      "description": "Player-owned jigsaw progress and opened piece counts per level."
     }
   }
 }

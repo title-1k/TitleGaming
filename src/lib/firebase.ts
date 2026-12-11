@@ -28,17 +28,25 @@ const localConfig = (firstLocalModule?.default ?? firstLocalModule) as
   | Partial<FirebaseAppletConfig>
   | undefined;
 
-const trimEnv = (val: unknown): string | undefined =>
-  typeof val === 'string' && val.trim().length > 0 ? val.trim() : undefined;
+const cleanEnv = (val: unknown): string | undefined => {
+  if (typeof val !== 'string') return undefined;
+  const cleaned = val
+    .trim()
+    .replace(/,+$/, '')
+    .trim()
+    .replace(/^["'`]+|["'`]+$/g, '')
+    .trim();
+  return cleaned.length > 0 ? cleaned : undefined;
+};
 
 const envConfig: Partial<FirebaseAppletConfig> = {
-  apiKey: trimEnv(import.meta.env.VITE_FIREBASE_API_KEY),
-  authDomain: trimEnv(import.meta.env.VITE_FIREBASE_AUTH_DOMAIN),
-  projectId: trimEnv(import.meta.env.VITE_FIREBASE_PROJECT_ID),
-  storageBucket: trimEnv(import.meta.env.VITE_FIREBASE_STORAGE_BUCKET),
-  messagingSenderId: trimEnv(import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID),
-  appId: trimEnv(import.meta.env.VITE_FIREBASE_APP_ID),
-  firestoreDatabaseId: trimEnv(import.meta.env.VITE_FIREBASE_FIRESTORE_DATABASE_ID),
+  apiKey: cleanEnv(import.meta.env.VITE_FIREBASE_API_KEY),
+  authDomain: cleanEnv(import.meta.env.VITE_FIREBASE_AUTH_DOMAIN),
+  projectId: cleanEnv(import.meta.env.VITE_FIREBASE_PROJECT_ID),
+  storageBucket: cleanEnv(import.meta.env.VITE_FIREBASE_STORAGE_BUCKET),
+  messagingSenderId: cleanEnv(import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID),
+  appId: cleanEnv(import.meta.env.VITE_FIREBASE_APP_ID),
+  firestoreDatabaseId: cleanEnv(import.meta.env.VITE_FIREBASE_FIRESTORE_DATABASE_ID),
 };
 
 const firebaseConfig: FirebaseAppletConfig | null =
@@ -54,7 +62,10 @@ export const missingFirebaseConfigHint = !firebaseConfig
   ? 'Missing GitHub Actions secrets: VITE_FIREBASE_API_KEY, VITE_FIREBASE_AUTH_DOMAIN, VITE_FIREBASE_PROJECT_ID, VITE_FIREBASE_APP_ID, VITE_FIREBASE_FIRESTORE_DATABASE_ID.'
   : '';
 
-export const SCOPES = ['https://www.googleapis.com/auth/drive.file'] as const;
+export const SCOPES = [
+  'https://www.googleapis.com/auth/drive.file',
+  'https://www.googleapis.com/auth/drive.metadata.readonly',
+] as const;
 
 const DEFAULT_FIRESTORE_DATABASE_ID = 'ai-studio-dfcc122d-5530-42ee-aaf2-69df283b5f83';
 
