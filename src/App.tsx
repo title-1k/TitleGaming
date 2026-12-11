@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import { Play, Plus, LogOut, Puzzle } from 'lucide-react';
-import { auth, signInWithGoogle, signOutGoogle } from './lib/firebase';
+import { auth, missingFirebaseConfigHint, signInWithGoogle, signOutGoogle } from './lib/firebase';
 import {
   createGameEntry,
   deleteGameEntry,
@@ -100,7 +100,10 @@ export default function App() {
 
   const handleGoogleSignIn = async (requestDrive = false) => {
     if (!auth) {
-      setSyncError('Firebase config is missing. Add VITE_FIREBASE_* environment variables to enable Google Sign-In.');
+      setSyncError(
+        missingFirebaseConfigHint ||
+          'Firebase config is missing. Add VITE_FIREBASE_* environment variables to enable Google Sign-In.'
+      );
       return;
     }
     setAuthBusy(true);

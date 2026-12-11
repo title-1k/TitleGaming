@@ -22,27 +22,37 @@ interface FirebaseAppletConfig {
 
 const localConfigs = import.meta.glob('../../firebase-applet-config.json', {
   eager: true,
-}) as Record<string, { default?: FirebaseAppletConfig }>;
-const localConfig = Object.values(localConfigs)[0]?.default;
+}) as Record<string, { default?: FirebaseAppletConfig } & Partial<FirebaseAppletConfig>>;
+const firstLocalModule = Object.values(localConfigs)[0];
+const localConfig = (firstLocalModule?.default ?? firstLocalModule) as
+  | Partial<FirebaseAppletConfig>
+  | undefined;
+
+const trimEnv = (val: unknown): string | undefined =>
+  typeof val === 'string' && val.trim().length > 0 ? val.trim() : undefined;
 
 const envConfig: Partial<FirebaseAppletConfig> = {
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || undefined,
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || undefined,
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || undefined,
-  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || undefined,
-  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || undefined,
-  appId: import.meta.env.VITE_FIREBASE_APP_ID || undefined,
-  firestoreDatabaseId: import.meta.env.VITE_FIREBASE_FIRESTORE_DATABASE_ID || undefined,
+  apiKey: trimEnv(import.meta.env.VITE_FIREBASE_API_KEY),
+  authDomain: trimEnv(import.meta.env.VITE_FIREBASE_AUTH_DOMAIN),
+  projectId: trimEnv(import.meta.env.VITE_FIREBASE_PROJECT_ID),
+  storageBucket: trimEnv(import.meta.env.VITE_FIREBASE_STORAGE_BUCKET),
+  messagingSenderId: trimEnv(import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID),
+  appId: trimEnv(import.meta.env.VITE_FIREBASE_APP_ID),
+  firestoreDatabaseId: trimEnv(import.meta.env.VITE_FIREBASE_FIRESTORE_DATABASE_ID),
 };
 
 const firebaseConfig: FirebaseAppletConfig | null =
   envConfig.apiKey && envConfig.projectId
     ? (envConfig as FirebaseAppletConfig)
     : localConfig?.apiKey && localConfig?.projectId
-      ? localConfig
+      ? (localConfig as FirebaseAppletConfig)
       : null;
 
 export const isFirebaseConfigured = Boolean(firebaseConfig);
+
+export const missingFirebaseConfigHint = !firebaseConfig
+  ? 'Missing GitHub Actions secrets: VITE_FIREBASE_API_KEY, VITE_FIREBASE_AUTH_DOMAIN, VITE_FIREBASE_PROJECT_ID, VITE_FIREBASE_APP_ID, VITE_FIREBASE_FIRESTORE_DATABASE_ID.'
+  : '';
 
 export const SCOPES = ['https://www.googleapis.com/auth/drive.file'] as const;
 
