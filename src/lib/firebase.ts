@@ -46,11 +46,14 @@ export const isFirebaseConfigured = Boolean(firebaseConfig);
 
 export const SCOPES = ['https://www.googleapis.com/auth/drive.file'] as const;
 
+const DEFAULT_FIRESTORE_DATABASE_ID = 'ai-studio-dfcc122d-5530-42ee-aaf2-69df283b5f83';
+
 const app = firebaseConfig ? initializeApp(firebaseConfig) : null;
 export const db: Firestore | null = app
-  ? firebaseConfig?.firestoreDatabaseId
-    ? getFirestore(app, firebaseConfig.firestoreDatabaseId)
-    : getFirestore(app)
+  ? getFirestore(
+      app,
+      firebaseConfig?.firestoreDatabaseId || DEFAULT_FIRESTORE_DATABASE_ID
+    )
   : null;
 export const auth: Auth | null = app ? getAuth(app) : null;
 
